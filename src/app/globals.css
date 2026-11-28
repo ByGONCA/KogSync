@@ -1,0 +1,275 @@
+@import "tailwindcss";
+
+@custom-variant dark (&:where(.dark, .dark *));
+
+@theme {
+  --font-sans: var(--font-geist-sans), -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --font-mono: var(--font-geist-mono), ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+
+  --color-brand-primary: var(--brand-primary);
+  --color-brand-secondary: var(--brand-secondary);
+  --color-brand-accent: var(--brand-accent);
+  --color-accent-iris: var(--accent-iris);
+
+  --color-canvas: var(--bg-canvas);
+  --color-surface: var(--bg-surface);
+  --color-elevated: var(--bg-elevated);
+  --color-sidebar: var(--bg-sidebar);
+
+  --color-bg-canvas: var(--bg-canvas);
+  --color-bg-surface: var(--bg-surface);
+  --color-bg-elevated: var(--bg-elevated);
+  --color-border-subtle: var(--border-subtle);
+  --color-border-strong: var(--border-strong);
+
+  --color-status-success: var(--status-success);
+  --color-status-warning: var(--status-warning);
+  --color-status-error: var(--status-error);
+  --color-status-info: var(--status-info);
+
+  --color-fg-default: var(--text-primary);
+  --color-fg-muted: var(--text-secondary);
+  --color-fg-subtle: var(--text-muted);
+  --color-text-primary: var(--text-primary);
+  --color-text-secondary: var(--text-secondary);
+  --color-text-muted: var(--text-muted);
+}
+
+:root {
+  /* Light Mode (Luminous Frosted Alabaster Glassmorphism) */
+  --bg-canvas: #eef2f7;
+  --bg-sidebar: rgba(255, 255, 255, 0.56);
+  --bg-surface: rgba(255, 255, 255, 0.72);
+  --bg-elevated: rgba(255, 255, 255, 0.58);
+  --border-subtle: rgba(15, 23, 42, 0.08);
+  --border-strong: rgba(15, 23, 42, 0.16);
+
+  --brand-primary: #2563eb;
+  --brand-secondary: #52525b;
+  --brand-accent: #2563eb;
+  --accent-iris: #6366f1;
+
+  --status-success: #059669;
+  --status-warning: #d97706;
+  --status-error: #dc2626;
+  --status-info: #2563eb;
+
+  --text-primary: #09090b;
+  --text-secondary: #52525b;
+  --text-muted: #71717a;
+
+  --nav-active-bg: rgba(255, 255, 255, 0.84);
+  --nav-active-border: rgba(15, 23, 42, 0.09);
+  --nav-active-glow: inset 0 1px 0 rgba(255, 255, 255, 0.98), 0 4px 14px -4px rgba(15, 23, 42, 0.08);
+  --card-shadow: 0 1px 2px rgba(9, 9, 11, 0.04);
+  --glass-bg: linear-gradient(155deg, rgba(255, 255, 255, 0.82) 0%, rgba(255, 255, 255, 0.54) 100%);
+  --glass-bg-hover: linear-gradient(155deg, rgba(255, 255, 255, 0.94) 0%, rgba(255, 255, 255, 0.72) 100%);
+  --glass-border: rgba(255, 255, 255, 0.75);
+  --glass-border-hover: rgba(15, 23, 42, 0.14);
+  --glass-highlight: inset 0 1px 0 rgba(255, 255, 255, 0.96), 0 10px 28px -12px rgba(15, 23, 42, 0.10), 0 1px 3px rgba(15, 23, 42, 0.04);
+}
+
+.dark {
+  /* Dark Mode (Neutral Obsidian & Frosted Glass Hierarchy) */
+  --bg-canvas: #060608;
+  --bg-sidebar: rgba(255, 255, 255, 0.02);
+  --bg-surface: rgba(18, 19, 22, 0.56);
+  --bg-elevated: rgba(255, 255, 255, 0.04);
+  --border-subtle: rgba(255, 255, 255, 0.07);
+  --border-strong: rgba(255, 255, 255, 0.16);
+
+  --brand-primary: #15803d;
+  --brand-secondary: #a1a1aa;
+  --brand-accent: #16a34a;
+  --accent-iris: #a78bfa;
+
+  --status-success: #16a34a;
+  --status-warning: #fbbf24;
+  --status-error: #fb7185;
+  --status-info: #a1a1aa;
+
+  --text-primary: #f4f4f5;
+  --text-secondary: rgba(255, 255, 255, 0.65);
+  --text-muted: rgba(255, 255, 255, 0.48);
+
+  --nav-active-bg: rgba(255, 255, 255, 0.08);
+  --nav-active-border: rgba(255, 255, 255, 0.12);
+  --nav-active-glow: inset 0 1px 0 rgba(255, 255, 255, 0.14);
+  --card-shadow: inset 0 1px 0 0 rgba(255, 255, 255, 0.12);
+  --glass-bg: rgba(18, 19, 22, 0.56);
+  --glass-bg-hover: rgba(26, 27, 32, 0.66);
+  --glass-border: rgba(255, 255, 255, 0.08);
+  --glass-border-hover: rgba(255, 255, 255, 0.16);
+  --glass-highlight: inset 0 1px 0 0 rgba(255, 255, 255, 0.12);
+}
+
+body {
+  background-color: var(--bg-canvas);
+  color: var(--text-primary);
+  font-family: var(--font-sans);
+  min-height: 100vh;
+  transition: background-color 150ms ease, color 150ms ease;
+}
+
+.kogsync-nav-active {
+  background: var(--nav-active-bg);
+  border-color: var(--nav-active-border);
+  box-shadow: var(--nav-active-glow);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+}
+
+.surface-card {
+  background: var(--glass-bg);
+  border-color: var(--glass-border);
+  box-shadow: var(--glass-highlight);
+  backdrop-filter: blur(18px) saturate(150%);
+  -webkit-backdrop-filter: blur(18px) saturate(150%);
+}
+
+.surface-card:hover {
+  border-color: var(--glass-border-hover, var(--border-strong));
+}
+
+button.surface-card:hover,
+a.dark .surface-card {
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+
+.surface-card:hover {
+  background: var(--glass-bg-hover);
+}
+
+.glass-pill {
+  background: rgba(255, 255, 255, 0.65);
+  border-color: rgba(15, 23, 42, 0.09);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.9), 0 2px 8px -2px rgba(15, 23, 42, 0.06);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+}
+
+.glass-pill:hover {
+  background: rgba(255, 255, 255, 0.85);
+  border-color: rgba(15, 23, 42, 0.16);
+}
+
+.dark .glass-pill {
+  background: rgba(255, 255, 255, 0.04);
+  border-color: rgba(255, 255, 255, 0.09);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.12);
+}
+
+.dark .glass-pill:hover {
+  background: rgba(255, 255, 255, 0.08);
+  border-color: rgba(255, 255, 255, 0.16);
+}
+
+.glass-popover {
+  background: rgba(255, 255, 255, 0.92);
+  border-color: rgba(9, 9, 11, 0.1);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.95), 0 18px 40px -12px rgba(9, 9, 11, 0.18);
+  backdrop-filter: blur(22px) saturate(150%);
+  -webkit-backdrop-filter: blur(22px) saturate(150%);
+}
+
+.dark .glass-popover {
+  background: rgba(13, 14, 18, 0.92);
+  border-color: rgba(255, 255, 255, 0.14);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.14), 0 22px 48px -12px rgba(0, 0, 0, 0.85);
+}
+
+/* Light frosted alabaster base + soft ambient sky, iris, and pearl blooms */
+.kogsync-glass-backdrop {
+  background-color: #eef2f7;
+  background-image:
+    radial-gradient(ellipse 58% 46% at 14% 10%, rgba(59, 130, 246, 0.12) 0%, transparent 65%),
+    radial-gradient(ellipse 62% 50% at 54% 44%, rgba(99, 102, 241, 0.09) 0%, transparent 68%),
+    radial-gradient(ellipse 52% 44% at 24% 88%, rgba(14, 165, 233, 0.09) 0%, transparent 66%),
+    radial-gradient(ellipse 54% 46% at 84% 82%, rgba(255, 255, 255, 0.75) 0%, transparent 66%);
+}
+
+/* Neutral obsidian base + balanced top, center, and bottom monochrome light blooms */
+.dark .kogsync-glass-backdrop {
+  background-color: #060608;
+  background-image:
+    radial-gradient(ellipse 56% 46% at 16% 12%, rgba(255, 255, 255, 0.08) 0%, transparent 65%),
+    radial-gradient(ellipse 62% 48% at 52% 48%, rgba(255, 255, 255, 0.085) 0%, transparent 68%),
+    radial-gradient(ellipse 55% 44% at 28% 88%, rgba(228, 228, 231, 0.075) 0%, transparent 66%),
+    radial-gradient(ellipse 54% 46% at 82% 84%, rgba(255, 255, 255, 0.075) 0%, transparent 66%);
+}
+
+/* Compact density mode: tightens cards, lists, nav, and page padding */
+html[data-density="compact"] .surface-card {
+  padding: 0.75rem;
+}
+
+html[data-density="compact"] main > div:not([data-edge-to-edge="true"]) {
+  padding-top: 1rem;
+  padding-bottom: 1rem;
+  gap: 0.875rem;
+}
+
+html[data-density="compact"] aside nav button,
+html[data-density="compact"] aside nav a {
+  padding-top: 0.325rem;
+  padding-bottom: 0.325rem;
+}
+
+html[data-density="compact"] header > div:first-child {
+  height: 2.625rem;
+}
+
+html[data-density="compact"] .divide-y > * {
+  padding-top: 0.625rem;
+  padding-bottom: 0.625rem;
+}
+
+@keyframes kogsync-enter {
+  from {
+    opacity: 0;
+    transform: translateY(10px) scale(0.985);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes kogsync-folder-open {
+  from {
+    opacity: 0;
+    transform: translateY(6px) scale(0.99);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.animate-kogsync-enter {
+  animation: kogsync-enter 380ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.animate-kogsync-folder-open {
+  animation: kogsync-folder-open 280ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-kogsync-enter,
+  .animate-kogsync-folder-open {
+    animation: none !important;
+  }
+}
+
+/* Hide scrollbars globally while preserving scroll behavior */
+* {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+
+*::-webkit-scrollbar {
+  display: none;
+  width: 0;
+  height: 0;
+}

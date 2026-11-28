@@ -1,0 +1,11 @@
+{
+  "mcpServers": {
+    "supabase-local": {
+      "command": "node",
+      "args": [
+        "${workspace.path}\\.agents\\plugins\\supabase-local\\launch.js"
+      ],
+      "disabled": false
+    }
+  }
+}

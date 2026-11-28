@@ -1,0 +1,1148 @@
+"use client";
+
+import React, { useState } from "react";
+import {
+  WIDGET_ACCENT_HEX,
+  WIDGET_ACCENT_PALETTE,
+  type MetricSnapshot,
+  type OverviewRange,
+  type OverviewWidget,
+  type WidgetAccent,
+  type WidgetConfig,
+  type WidgetSeries,
+  type WorkspaceOverviewStats,
+} from "./types";
+
+interface WidgetChartRendererProps {
+  widget: OverviewWidget;
+  snapshots: MetricSnapshot[];
+  stats: WorkspaceOverviewStats;
+  rangeOverride?: OverviewRange;
+}
+
+function getSeriesColor(
+  series: WidgetSeries | undefined,
+  idx: number,
+  fallback: WidgetAccent,
+  cfg?: WidgetConfig
+): string {
+  if (series?.hex) return series.hex;
+  if (idx === 0 && cfg?.customColor) return cfg.customColor;
+  if (idx === 1 && cfg?.secondaryColor) return cfg.secondaryColor;
+  const accent =
+    series?.color ??
+    (idx === 0 ? fallback : WIDGET_ACCENT_PALETTE[(idx + 2) % WIDGET_ACCENT_PALETTE.length]);
+  return WIDGET_ACCENT_HEX[accent] ?? WIDGET_ACCENT_HEX.emerald;
+}
+
+function resolveWidgetData(
+  widget: OverviewWidget,
+  snapshots: MetricSnapshot[],
+  stats: WorkspaceOverviewStats,
+  rangeOverride?: OverviewRange
+) {
+  const cfg = widget.config ?? {};
+  const accent: WidgetAccent = cfg.accent ?? "emerald";
+  const range: OverviewRange = rangeOverride ?? cfg.range ?? "30D";
+  const unit = cfg.unit ?? "";
+
+  if (widget.data_source === "live_workspace") {
+    const key = cfg.metricKey ?? "sync_and_queries";
+
+    if (key === "live_members") {
+      const count = stats.member_count;
+      return {
+        labels: ["M1", "M2", "M3", "M4", "M5", "Now"],
+        series: [{ name: "Members", values: [1, 1, 1, count, count, count], color: accent }],
+        unit,
+        target: cfg.target ?? 10,
+        deltaLabel: `${stats.owner_count} owner${stats.owner_count === 1 ? "" : "s"} · Live DB`,
+        accent,
+      };
+    }
+
+    if (key === "live_widgets") {
+      const count = stats.widget_count;
+      return {
+        labels: ["Start", "Q1", "Q2", "Q3", "Now"],
+        series: [
+          {
+            name: "Widgets",
+            values: [
+              1,
+              Math.max(1, Math.floor(count * 0.4)),
+              Math.max(1, Math.floor(count * 0.7)),
+              Math.max(1, count - 1),
+              count,
+            ],
+            color: accent,
+          },
+        ],
+        unit,
+        target: cfg.target ?? 16,
+        deltaLabel: `${stats.snapshot_count} metric points synced`,
+        accent,
+      };
+    }
+
+    if (key === "index_health") {
+      const health = Math.min(100, 82 + Math.min(18, stats.widget_count * 2));
+      return {
+        labels: ["Health"],
+        series: [{ name: "Index Health", values: [health], color: accent }],
+        unit: "%",
+        target: cfg.target ?? 100,
+        deltaLabel: "Workspace index healthy",
+        accent,
+      };
+    }
+
+    const rows = snapshots
+      .filter((s) => s.metric_key === "sync_and_queries")
+      .sort((a, b) => a.period_order - b.period_order);
+    const sliceCount =
+      range === "1D"
+        ? 6
+        : range === "7D"
+          ? 7
+          : range === "30D"
+            ? 8
+            : range === "90D" || range === "3M"
+              ? 3
+              : range === "6M"
+                ? 6
+                : rows.length;
+    const sliced = rows.slice(-sliceCount);
+    const bucketLabels: Record<string, string[]> = {
+      "1D": ["00:00", "04:00", "08:00", "12:00", "16:00", "Now"],
+      "7D": ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"],
+      "30D": ["D1", "D5", "D10", "D15", "D20", "D24", "D28", "Today"],
+    };
+
+    if (sliced.length > 0) {
+      const customLabels = bucketLabels[range];
+      return {
+        labels: sliced.map((r, i) =>
+          customLabels ? customLabels[i] ?? r.period_label : r.period_label
+        ),
+        series: [
+          {
+            name: "Synced Chunks",
+            values: sliced.map((r) => Number(r.value)),
+            color: accent,
+            hex: cfg.customColor,
+          },
+          {
+            name: "Synapse Queries",
+            values: sliced.map((r) =>
+              Number(r.secondary_value ?? Math.round(Number(r.value) * 0.75))
+            ),
+            color: "iris" as WidgetAccent,
+            hex: cfg.secondaryColor,
+          },
+        ],
+        unit,
+        target: cfg.target ?? 10000,
+        deltaLabel: cfg.deltaLabel ?? `${range} live snapshots`,
+        accent,
+      };
+    }
+  }
+
+  const labels = cfg.labels && cfg.labels.length > 0 ? cfg.labels : ["A", "B", "C", "D", "E"];
+  const series =
+    cfg.series && cfg.series.length > 0
+      ? cfg.series
+      : [{ name: widget.title, values: [24, 48, 36, 62, 54], color: accent }];
+
+  return {
+    labels,
+    series,
+    unit,
+    target: cfg.target ?? 100,
+    deltaLabel: cfg.deltaLabel ?? "Custom dataset",
+    accent,
+    points: cfg.points,
+  };
+}
+
+function buildSmoothPath(values: number[], width: number, height: number, maxVal: number): string {
+  if (values.length === 0) return "";
+  const safeMax = maxVal > 0 ? maxVal : 1;
+  const step = values.length > 1 ? width / (values.length - 1) : width;
+  const pts = values.map((val, idx) => ({
+    x: Math.round(idx * step * 10) / 10,
+    y: Math.round((height - (val / safeMax) * height) * 10) / 10,
+  }));
+  if (pts.length === 1) return `M ${pts[0].x} ${pts[0].y}`;
+  if (pts.length === 2) return `M ${pts[0].x} ${pts[0].y} L ${pts[1].x} ${pts[1].y}`;
+
+  let d = `M ${pts[0].x} ${pts[0].y}`;
+  for (let i = 0; i < pts.length - 1; i++) {
+    const p0 = pts[Math.max(0, i - 1)];
+    const p1 = pts[i];
+    const p2 = pts[i + 1];
+    const p3 = pts[Math.min(pts.length - 1, i + 2)];
+    const cp1x = Math.round((p1.x + (p2.x - p0.x) / 6) * 10) / 10;
+    const cp1y = Math.round(Math.max(0, Math.min(height, p1.y + (p2.y - p0.y) / 6)) * 10) / 10;
+    const cp2x = Math.round((p2.x - (p3.x - p1.x) / 6) * 10) / 10;
+    const cp2y = Math.round(Math.max(0, Math.min(height, p2.y - (p3.y - p1.y) / 6)) * 10) / 10;
+    d += ` C ${cp1x} ${cp1y}, ${cp2x} ${cp2y}, ${p2.x} ${p2.y}`;
+  }
+  return d;
+}
+
+function formatValue(val: number, unit: string): string {
+  const formatted = val.toLocaleString();
+  if (!unit) return formatted;
+  return unit === "$" ? `$${formatted}` : `${formatted}${unit}`;
+}
+
+export function WidgetChartRenderer({
+  widget,
+  snapshots,
+  stats,
+  rangeOverride,
+}: WidgetChartRendererProps) {
+  const data = resolveWidgetData(widget, snapshots, stats, rangeOverride);
+  const primarySeries = data.series[0] ?? { name: "Value", values: [0] };
+  const primaryColor = getSeriesColor(primarySeries, 0, data.accent, widget.config);
+
+  const [hoveredIdx, setHoveredIdx] = useState<number | null>(null);
+  const [gaugeHover, setGaugeHover] = useState(false);
+
+  // 1. KPI Card with interactive smooth sparkline + area gradient
+  if (widget.widget_type === "kpi") {
+    const vals = primarySeries.values;
+    const activeIdx = hoveredIdx !== null && hoveredIdx < vals.length ? hoveredIdx : vals.length - 1;
+    const displayVal = vals[activeIdx] ?? 0;
+    const displayLabel =
+      hoveredIdx !== null && data.labels[activeIdx]
+        ? `${data.labels[activeIdx]} · ${primarySeries.name}`
+        : data.deltaLabel;
+    const maxVal = Math.max(...vals, 1) * 1.15;
+    const sparkW = 112;
+    const sparkH = 34;
+    const sparkPath = buildSmoothPath(vals, sparkW, sparkH, maxVal);
+    const sparkArea = `${sparkPath} L ${sparkW} ${sparkH} L 0 ${sparkH} Z`;
+    const sparkGradId = `kpi-grad-${widget.id.replace(/[^a-zA-Z0-9]/g, "")}`;
+    const step = vals.length > 1 ? sparkW / (vals.length - 1) : sparkW;
+    const dotX = activeIdx * step;
+    const dotY = sparkH - ((vals[activeIdx] ?? 0) / maxVal) * sparkH;
+
+    return (
+      <div className="flex items-end justify-between gap-3 pt-0.5">
+        <div className="min-w-0">
+          <div className="text-2xl font-bold tracking-tight text-fg-default tabular-nums">
+            {formatValue(displayVal, data.unit)}
+          </div>
+          <div className="mt-1 truncate text-[11px] font-medium text-white/50">
+            {displayLabel}
+          </div>
+        </div>
+        <svg
+          className="h-9 w-28 shrink-0 overflow-visible cursor-crosshair"
+          viewBox={`0 0 ${sparkW} ${sparkH}`}
+          fill="none"
+          onMouseLeave={() => setHoveredIdx(null)}
+          onMouseMove={(e) => {
+            const rect = e.currentTarget.getBoundingClientRect();
+            const ratio = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
+            const idx = Math.round(ratio * (vals.length - 1));
+            setHoveredIdx(idx);
+          }}
+        >
+          <defs>
+            <linearGradient id={sparkGradId} x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0%" stopColor={primaryColor} stopOpacity="0.28" />
+              <stop offset="100%" stopColor={primaryColor} stopOpacity="0" />
+            </linearGradient>
+          </defs>
+          <path d={sparkArea} fill={`url(#${sparkGradId})`} />
+          <path
+            d={sparkPath}
+            stroke={primaryColor}
+            strokeWidth="5.5"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            opacity={0.16}
+          />
+          <path
+            d={sparkPath}
+            stroke={primaryColor}
+            strokeWidth="2"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          />
+          <circle cx={dotX} cy={dotY} r={hoveredIdx !== null ? 6 : 4.5} fill={primaryColor} fillOpacity="0.22" />
+          <circle
+            cx={dotX}
+            cy={dotY}
+            r={hoveredIdx !== null ? 3.2 : 2.3}
+            fill={primaryColor}
+          />
+        </svg>
+      </div>
+    );
+  }
+
+  // 2. Area / Multi-Line Chart with Smooth Curves, Soft Gradient Fills & Subtle Gridlines
+  if (widget.widget_type === "area") {
+    const chartW = 520;
+    const chartH = 150;
+    const allVals = data.series.flatMap((s) => s.values);
+    const maxVal = Math.max(...allVals, 10) * 1.1;
+    const baseGradId = `area-grad-${widget.id.replace(/[^a-zA-Z0-9]/g, "")}`;
+    const count = data.labels.length;
+    const step = count > 1 ? chartW / (count - 1) : chartW;
+    const activeIdx = hoveredIdx !== null && hoveredIdx < count ? hoveredIdx : null;
+    const hoverX = activeIdx !== null ? activeIdx * step : 0;
+    const tooltipLeftPct = activeIdx !== null && count > 1 ? (activeIdx / (count - 1)) * 100 : 50;
+
+    return (
+      <div className="space-y-2.5">
+        <div className="flex flex-wrap items-center gap-4 text-[11px] text-white/55">
+          {data.series.map((s, idx) => (
+            <span key={s.name} className="inline-flex items-center gap-1.5">
+              <span
+                className="h-2 w-2 rounded-full"
+                style={{
+                  backgroundColor: getSeriesColor(s, idx, data.accent),
+                  boxShadow: `0 0 8px ${getSeriesColor(s, idx, data.accent)}88`,
+                }}
+              />
+              <span>{s.name}</span>
+            </span>
+          ))}
+        </div>
+
+        <div
+          className="relative select-none"
+          onMouseLeave={() => setHoveredIdx(null)}
+          onMouseMove={(e) => {
+            if (count === 0) return;
+            const rect = e.currentTarget.getBoundingClientRect();
+            const ratio = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
+            setHoveredIdx(Math.round(ratio * (count - 1)));
+          }}
+        >
+          <svg
+            viewBox={`0 0 ${chartW} ${chartH}`}
+            className="w-full h-36 overflow-visible cursor-crosshair"
+          >
+            <defs>
+              {data.series.map((s, idx) => {
+                const color = getSeriesColor(s, idx, data.accent);
+                return (
+                  <linearGradient key={s.name} id={`${baseGradId}-${idx}`} x1="0" y1="0" x2="0" y2="1">
+                    <stop offset="0%" stopColor={color} stopOpacity={idx === 0 ? "0.24" : "0.14"} />
+                    <stop offset="100%" stopColor={color} stopOpacity="0" />
+                  </linearGradient>
+                );
+              })}
+            </defs>
+
+            {[0, 37.5, 75, 112.5, 150].map((y) => (
+              <line
+                key={y}
+                x1="0"
+                y1={y}
+                x2={chartW}
+                y2={y}
+                stroke="rgba(255,255,255,0.04)"
+                strokeDasharray={y === 150 ? undefined : "3 3"}
+              />
+            ))}
+
+            {data.series.map((s, idx) => {
+              const smooth = buildSmoothPath(s.values, chartW, chartH, maxVal);
+              const area = `${smooth} L ${chartW} ${chartH} L 0 ${chartH} Z`;
+              const color = getSeriesColor(s, idx, data.accent);
+              return (
+                <g key={s.name}>
+                  <path d={area} fill={`url(#${baseGradId}-${idx})`} />
+                  <path
+                    d={smooth}
+                    fill="none"
+                    stroke={color}
+                    strokeWidth="6"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    opacity={0.14}
+                  />
+                  <path
+                    d={smooth}
+                    fill="none"
+                    stroke={color}
+                    strokeWidth="2.2"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                  />
+                </g>
+              );
+            })}
+
+            {activeIdx !== null && (
+              <g>
+                <line
+                  x1={hoverX}
+                  y1={0}
+                  x2={hoverX}
+                  y2={chartH}
+                  stroke="currentColor"
+                  strokeWidth="1"
+                  className="text-border-strong"
+                />
+                {data.series.map((s, idx) => {
+                  const val = s.values[activeIdx] ?? 0;
+                  const y = chartH - (val / maxVal) * chartH;
+                  const color = getSeriesColor(s, idx, data.accent);
+                  return (
+                    <g key={s.name}>
+                      <circle cx={hoverX} cy={y} r={5.5} fill={color} fillOpacity="0.22" />
+                      <circle
+                        cx={hoverX}
+                        cy={y}
+                        r={3.2}
+                        fill={color}
+                        stroke="var(--bg-surface)"
+                        strokeWidth="1.5"
+                      />
+                    </g>
+                  );
+                })}
+              </g>
+            )}
+          </svg>
+
+          {/* Floating Tooltip Card */}
+          {activeIdx !== null && (
+            <div
+              style={{
+                left: `${Math.min(72, Math.max(24, tooltipLeftPct))}%`,
+                transform: "translateX(-50%)",
+              }}
+              className="pointer-events-none absolute top-1 z-20 min-w-[196px] rounded-xl border border-white/15 bg-[#101115]/95 px-3 py-2 shadow-xl"
+            >
+              <div className="mb-1 text-[11px] font-semibold text-fg-default">
+                {data.labels[activeIdx]}
+              </div>
+              <div className="space-y-1">
+                {data.series.map((s, idx) => (
+                  <div key={s.name} className="flex items-center justify-between gap-4 text-[11px]">
+                    <span className="flex items-center gap-1.5 text-fg-muted whitespace-nowrap">
+                      <span
+                        className="h-1.5 w-3 shrink-0 rounded-full"
+                        style={{ backgroundColor: getSeriesColor(s, idx, data.accent) }}
+                      />
+                      <span>{s.name}</span>
+                    </span>
+                    <span className="font-mono font-semibold text-fg-default tabular-nums whitespace-nowrap">
+                      {formatValue(s.values[activeIdx] ?? 0, data.unit)}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+        </div>
+
+        <div className="flex justify-between text-[10px] text-fg-subtle">
+          {data.labels.map((l, idx) => (
+            <span
+              key={l}
+              className={activeIdx === idx ? "font-semibold text-fg-default" : ""}
+            >
+              {l}
+            </span>
+          ))}
+        </div>
+      </div>
+    );
+  }
+
+  // 3. Bar & 4. Stacked Bar Chart with Hover Highlight + Tooltip
+  if (widget.widget_type === "bar" || widget.widget_type === "stacked_bar") {
+    const isStacked = widget.widget_type === "stacked_bar";
+    const totals = data.labels.map((_, i) =>
+      isStacked
+        ? data.series.reduce((sum, s) => sum + (s.values[i] ?? 0), 0)
+        : Math.max(...data.series.map((s) => s.values[i] ?? 0))
+    );
+    const maxVal = Math.max(...totals, 1);
+
+    return (
+      <div className="relative space-y-3">
+        {data.series.length > 1 && (
+          <div className="flex flex-wrap items-center gap-3 text-[11px] text-fg-muted">
+            {data.series.map((s, idx) => (
+              <span key={s.name} className="inline-flex items-center gap-1.5">
+                <span
+                  className="h-2 w-2 rounded-sm"
+                  style={{ backgroundColor: getSeriesColor(s, idx, data.accent) }}
+                />
+                <span>{s.name}</span>
+              </span>
+            ))}
+          </div>
+        )}
+
+        <div
+          className="relative flex h-36 items-end gap-2 pt-2"
+          onMouseLeave={() => setHoveredIdx(null)}
+        >
+          {hoveredIdx !== null && data.labels[hoveredIdx] && (
+            <div className="pointer-events-none absolute right-0 top-0 z-20 rounded-xl border border-white/15 bg-[#101115]/95 px-2.5 py-1.5 shadow-lg">
+              <div className="text-[10px] font-semibold text-fg-default mb-0.5">
+                {data.labels[hoveredIdx]}
+              </div>
+              {data.series.map((s, sIdx) => (
+                <div key={s.name} className="flex items-center justify-between gap-2.5 text-[10px]">
+                  <span className="flex items-center gap-1 text-fg-muted">
+                    <span
+                      className="h-1.5 w-1.5 rounded-full"
+                      style={{ backgroundColor: getSeriesColor(s, sIdx, data.accent) }}
+                    />
+                    {s.name}
+                  </span>
+                  <span className="font-mono font-semibold text-fg-default tabular-nums">
+                    {formatValue(s.values[hoveredIdx] ?? 0, data.unit)}
+                  </span>
+                </div>
+              ))}
+            </div>
+          )}
+
+          {data.labels.map((label, colIdx) => {
+            const dimmed = hoveredIdx !== null && hoveredIdx !== colIdx;
+            return (
+              <div
+                key={label}
+                onMouseEnter={() => setHoveredIdx(colIdx)}
+                className={`flex flex-1 flex-col items-center gap-1.5 h-full justify-end min-w-0 cursor-pointer ${
+                  dimmed ? "opacity-35" : "opacity-100"
+                }`}
+              >
+                {isStacked ? (
+                  <div className="flex w-full max-w-[34px] flex-col-reverse overflow-hidden rounded-t-md h-28 justify-start gap-0.5">
+                    {data.series.map((s, sIdx) => {
+                      const val = s.values[colIdx] ?? 0;
+                      const pct = Math.max(4, Math.round((val / maxVal) * 100));
+                      return (
+                        <div
+                          key={s.name}
+                          style={{
+                            height: `${pct}%`,
+                            backgroundColor: getSeriesColor(s, sIdx, data.accent),
+                          }}
+                          className="w-full rounded-xs"
+                        />
+                      );
+                    })}
+                  </div>
+                ) : (
+                  <div className="flex w-full items-end justify-center gap-1 h-28">
+                    {data.series.map((s, sIdx) => {
+                      const val = s.values[colIdx] ?? 0;
+                      const pct = Math.max(6, Math.round((val / maxVal) * 100));
+                      return (
+                        <div
+                          key={s.name}
+                          style={{
+                            height: `${pct}%`,
+                            backgroundColor: getSeriesColor(s, sIdx, data.accent),
+                          }}
+                          className="w-full max-w-[22px] rounded-t-md"
+                        />
+                      );
+                    })}
+                  </div>
+                )}
+                <span
+                  className={`truncate w-full text-center text-[10px] ${
+                    hoveredIdx === colIdx ? "font-semibold text-fg-default" : "text-fg-subtle"
+                  }`}
+                >
+                  {label}
+                </span>
+              </div>
+            );
+          })}
+        </div>
+      </div>
+    );
+  }
+
+  // 5. Donut Chart — Interactive Slice Dimming & Dynamic Center Readout (Image #1 & #2)
+  if (widget.widget_type === "donut") {
+    const vals = primarySeries.values;
+    const total = vals.reduce((a, b) => a + b, 0) || 1;
+    const segments = vals.reduce<
+      { label: string; value: number; pct: number; color: string; offset: number }[]
+    >((acc, val, idx) => {
+      const pct = (val / total) * 100;
+      const offset = acc.length === 0 ? 0 : acc[acc.length - 1].offset + acc[acc.length - 1].pct;
+      const color = WIDGET_ACCENT_HEX[WIDGET_ACCENT_PALETTE[idx % WIDGET_ACCENT_PALETTE.length]];
+      acc.push({
+        label: data.labels[idx] ?? `Item ${idx + 1}`,
+        value: val,
+        pct,
+        color,
+        offset,
+      });
+      return acc;
+    }, []);
+
+    const activeSeg = hoveredIdx !== null ? segments[hoveredIdx] : null;
+    const radius = 14;
+    const circumference = 2 * Math.PI * radius;
+
+    return (
+      <div
+        className="flex flex-wrap items-center justify-between gap-6 py-1.5"
+        onMouseLeave={() => setHoveredIdx(null)}
+      >
+        <div className="relative flex h-32 w-32 shrink-0 items-center justify-center p-1.5">
+          <svg className="h-full w-full -rotate-90 overflow-visible" viewBox="0 0 36 36">
+            <circle
+              cx="18"
+              cy="18"
+              r={radius}
+              fill="none"
+              stroke="rgba(255,255,255,0.06)"
+              strokeWidth="2.8"
+            />
+            {segments.map((seg, idx) => {
+              const isDimmed = hoveredIdx !== null && hoveredIdx !== idx;
+              const isActive = hoveredIdx === idx;
+              const rawLen = (seg.pct / 100) * circumference;
+              const capGap = segments.length > 1 ? 3.8 : 0;
+              const segLen = Math.max(1, rawLen - capGap);
+              const segOffset = (seg.offset / 100) * circumference + capGap / 2;
+              return (
+                <g key={seg.label} onMouseEnter={() => setHoveredIdx(idx)} className="cursor-pointer">
+                  <circle
+                    cx="18"
+                    cy="18"
+                    r={radius}
+                    fill="none"
+                    stroke={seg.color}
+                    strokeWidth={isActive ? "3.2" : "2.8"}
+                    strokeLinecap="round"
+                    strokeDasharray={`${segLen} ${circumference}`}
+                    strokeDashoffset={-segOffset}
+                    opacity={isDimmed ? 0.22 : 1}
+                    style={{
+                      filter: isActive ? `drop-shadow(0 0 6px ${seg.color}99)` : undefined,
+                    }}
+                    className="transition-all duration-150"
+                  />
+                </g>
+              );
+            })}
+          </svg>
+          <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center px-5 text-center">
+            <div className="text-sm font-bold leading-tight text-fg-default tabular-nums">
+              {activeSeg
+                ? formatValue(activeSeg.value, data.unit)
+                : formatValue(total, data.unit)}
+            </div>
+            <div className="w-full truncate text-[9.5px] leading-tight text-fg-subtle mt-0.5">
+              {activeSeg ? activeSeg.label : data.unit || "Total"}
+            </div>
+          </div>
+        </div>
+
+        <div className="flex-1 min-w-[140px] space-y-1">
+          {segments.map((seg, idx) => {
+            const isDimmed = hoveredIdx !== null && hoveredIdx !== idx;
+            const isActive = hoveredIdx === idx;
+            return (
+              <div
+                key={seg.label}
+                onMouseEnter={() => setHoveredIdx(idx)}
+                className={`flex items-center justify-between gap-2 rounded-lg px-2 py-1 text-xs cursor-pointer ${
+                  isActive ? "bg-white/[0.06]" : ""
+                } ${isDimmed ? "opacity-40" : "opacity-100"}`}
+              >
+                <span className="flex items-center gap-2 text-fg-muted truncate">
+                  <span
+                    className="h-2.5 w-2.5 shrink-0 rounded-sm"
+                    style={{ backgroundColor: seg.color }}
+                  />
+                  <span className={`truncate ${isActive ? "text-fg-default font-medium" : ""}`}>
+                    {seg.label}
+                  </span>
+                </span>
+                <span className="flex items-center gap-2 font-mono text-[11px] tabular-nums shrink-0">
+                  <span className="font-semibold text-fg-default">
+                    {formatValue(seg.value, data.unit)}
+                  </span>
+                  <span className="text-fg-subtle w-8 text-right">{Math.round(seg.pct)}%</span>
+                </span>
+              </div>
+            );
+          })}
+        </div>
+      </div>
+    );
+  }
+
+  // 6. Radar / Spider Chart with Interactive Axis Vertices & Tooltip
+  if (widget.widget_type === "radar") {
+    const n = Math.max(3, data.labels.length);
+    const cx = 100;
+    const cy = 92;
+    const radius = 64;
+    const allVals = data.series.flatMap((s) => s.values);
+    const maxVal = Math.max(...allVals, 100);
+
+    const coordsAt = (idx: number, val: number) => {
+      const angle = (Math.PI * 2 * idx) / n - Math.PI / 2;
+      const r = (val / maxVal) * radius;
+      return {
+        x: cx + r * Math.cos(angle),
+        y: cy + r * Math.sin(angle),
+      };
+    };
+
+    const pointAt = (idx: number, val: number) => {
+      const { x, y } = coordsAt(idx, val);
+      return `${x.toFixed(1)},${y.toFixed(1)}`;
+    };
+
+    return (
+      <div className="relative flex flex-col items-center gap-2" onMouseLeave={() => setHoveredIdx(null)}>
+        {hoveredIdx !== null && data.labels[hoveredIdx] && (
+          <div className="pointer-events-none absolute right-0 top-0 z-20 rounded-xl border border-white/15 bg-[#101115]/95 px-2.5 py-1.5 shadow-lg">
+            <div className="text-[10px] font-semibold text-fg-default mb-0.5">
+              {data.labels[hoveredIdx]}
+            </div>
+            {data.series.map((s, idx) => (
+              <div key={s.name} className="flex items-center justify-between gap-2.5 text-[10px]">
+                <span className="flex items-center gap-1 text-fg-muted">
+                  <span
+                    className="h-1.5 w-1.5 rounded-full"
+                    style={{ backgroundColor: getSeriesColor(s, idx, data.accent) }}
+                  />
+                  {s.name}
+                </span>
+                <span className="font-mono font-semibold text-fg-default tabular-nums">
+                  {formatValue(s.values[hoveredIdx] ?? 0, data.unit)}
+                </span>
+              </div>
+            ))}
+          </div>
+        )}
+
+        <svg viewBox="0 0 200 185" className="w-full max-w-[240px] h-44 overflow-visible">
+          {[0.33, 0.66, 1].map((ring) => (
+            <polygon
+              key={ring}
+              points={Array.from({ length: n }, (_, i) => pointAt(i, maxVal * ring)).join(" ")}
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="0.8"
+              className="text-border-subtle"
+            />
+          ))}
+          {data.labels.map((label, i) => {
+            const angle = (Math.PI * 2 * i) / n - Math.PI / 2;
+            const lx = cx + (radius + 16) * Math.cos(angle);
+            const ly = cy + (radius + 14) * Math.sin(angle);
+            const edge = coordsAt(i, maxVal);
+            const active = hoveredIdx === i;
+            return (
+              <g key={label} onMouseEnter={() => setHoveredIdx(i)} className="cursor-pointer">
+                <line
+                  x1={cx}
+                  y1={cy}
+                  x2={edge.x}
+                  y2={edge.y}
+                  stroke="currentColor"
+                  strokeWidth={active ? "1.3" : "0.7"}
+                  className={active ? "text-fg-default" : "text-border-subtle"}
+                />
+                <text
+                  x={lx}
+                  y={ly}
+                  textAnchor="middle"
+                  dominantBaseline="middle"
+                  className={`text-[8px] font-medium transition ${
+                    active ? "fill-fg-default font-bold" : "fill-fg-subtle"
+                  }`}
+                >
+                  {label}
+                </text>
+              </g>
+            );
+          })}
+          {data.series.map((s, sIdx) => {
+            const color = getSeriesColor(s, sIdx, data.accent);
+            const pts = Array.from({ length: n }, (_, i) => pointAt(i, s.values[i] ?? 0)).join(" ");
+            return (
+              <g key={s.name}>
+                <polygon
+                  points={pts}
+                  fill={color}
+                  fillOpacity={0.18}
+                  stroke={color}
+                  strokeWidth="1.8"
+                />
+                {Array.from({ length: n }, (_, i) => {
+                  const pt = coordsAt(i, s.values[i] ?? 0);
+                  const isActive = hoveredIdx === i;
+                  return (
+                    <circle
+                      key={i}
+                      cx={pt.x}
+                      cy={pt.y}
+                      r={isActive ? 4 : 2.3}
+                      fill={color}
+                      onMouseEnter={() => setHoveredIdx(i)}
+                      className="cursor-pointer"
+                    />
+                  );
+                })}
+              </g>
+            );
+          })}
+        </svg>
+        <div className="flex flex-wrap justify-center gap-3 text-[11px] text-fg-muted">
+          {data.series.map((s, idx) => (
+            <span key={s.name} className="inline-flex items-center gap-1.5">
+              <span
+                className="h-2 w-2 rounded-full"
+                style={{ backgroundColor: getSeriesColor(s, idx, data.accent) }}
+              />
+              <span>{s.name}</span>
+            </span>
+          ))}
+        </div>
+      </div>
+    );
+  }
+
+  // 7. Activity Heatmap Grid with Cell Hover Readout
+  if (widget.widget_type === "heatmap") {
+    const vals = primarySeries.values;
+    const maxVal = Math.max(...vals, 1);
+    const padded =
+      vals.length >= 35 ? vals.slice(0, 35) : [...vals, ...Array(35 - vals.length).fill(2)];
+
+    return (
+      <div className="relative space-y-2.5" onMouseLeave={() => setHoveredIdx(null)}>
+        <div className="grid grid-cols-7 gap-1.5">
+          {padded.map((v, idx) => {
+            const intensity = Math.max(0.14, v / maxVal);
+            const isActive = hoveredIdx === idx;
+            return (
+              <div
+                key={idx}
+                onMouseEnter={() => setHoveredIdx(idx)}
+                style={{
+                  backgroundColor: primaryColor,
+                  opacity: hoveredIdx !== null && !isActive ? intensity * 0.45 : intensity,
+                }}
+                className={`h-5 rounded-sm cursor-pointer ${
+                  isActive ? "ring-2 ring-fg-default scale-105" : ""
+                }`}
+              />
+            );
+          })}
+        </div>
+        <div className="flex items-center justify-between text-[10px] text-fg-subtle">
+          <span>
+            {hoveredIdx !== null
+              ? `${data.labels[hoveredIdx % 7] ?? `Day ${(hoveredIdx % 7) + 1}`} (Wk ${Math.floor(hoveredIdx / 7) + 1}): ${formatValue(padded[hoveredIdx], data.unit)}`
+              : data.labels.slice(0, 7).join(" · ")}
+          </span>
+          <span>Peak: {formatValue(maxVal, data.unit)}</span>
+        </div>
+      </div>
+    );
+  }
+
+  // 8. Pipeline Funnel with Hover Dimming & Carry-Over %
+  if (widget.widget_type === "funnel") {
+    const vals = primarySeries.values;
+    const maxVal = Math.max(...vals, 1);
+    return (
+      <div className="space-y-2 pt-1" onMouseLeave={() => setHoveredIdx(null)}>
+        {data.labels.map((label, idx) => {
+          const val = vals[idx] ?? 0;
+          const prevVal = idx > 0 ? vals[idx - 1] ?? val : val;
+          const carryPct = prevVal > 0 ? Math.round((val / prevVal) * 100) : 100;
+          const pct = Math.max(18, Math.round((val / maxVal) * 100));
+          const color = WIDGET_ACCENT_HEX[WIDGET_ACCENT_PALETTE[idx % WIDGET_ACCENT_PALETTE.length]];
+          const dimmed = hoveredIdx !== null && hoveredIdx !== idx;
+          return (
+            <div
+              key={label}
+              onMouseEnter={() => setHoveredIdx(idx)}
+              className={`space-y-1 rounded-lg px-1.5 py-1 cursor-pointer ${
+                dimmed ? "opacity-40" : "opacity-100"
+              }`}
+            >
+              <div className="flex items-center justify-between text-[11px]">
+                <span className="font-medium text-fg-muted truncate">{label}</span>
+                <span className="flex items-center gap-2 font-mono tabular-nums">
+                  <span className="font-semibold text-fg-default">
+                    {formatValue(val, data.unit)}
+                  </span>
+                  <span className="text-[10px] text-fg-subtle">
+                    {idx === 0 ? "100%" : `${carryPct}% carried`}
+                  </span>
+                </span>
+              </div>
+              <div className="h-2 w-full rounded-full bg-white/[0.06] overflow-hidden">
+                <div
+                  className="h-full rounded-full"
+                  style={{
+                    width: `${pct}%`,
+                    background: `linear-gradient(90deg, ${color}bb, ${color})`,
+                    boxShadow: `0 0 8px ${color}40`,
+                  }}
+                />
+              </div>
+            </div>
+          );
+        })}
+      </div>
+    );
+  }
+
+  // 9. Radial Target Gauge with Hover Tooltip
+  if (widget.widget_type === "gauge") {
+    const val = primarySeries.values[0] ?? 0;
+    const target = data.target || 100;
+    const ratio = Math.max(0, Math.min(1, val / target));
+    const arcLen = 125.6;
+    const remaining = Math.max(0, target - val);
+    const gaugeGradId = `gauge-grad-${widget.id.replace(/[^a-zA-Z0-9]/g, "")}`;
+
+    return (
+      <div
+        className="relative flex flex-col items-center justify-center py-0.5 cursor-pointer"
+        onMouseEnter={() => setGaugeHover(true)}
+        onMouseLeave={() => setGaugeHover(false)}
+      >
+        <svg viewBox="0 0 100 58" className="w-40 h-22 overflow-visible">
+          <defs>
+            <linearGradient id={gaugeGradId} x1="0" y1="0" x2="1" y2="0">
+              <stop offset="0%" stopColor={primaryColor} stopOpacity="0.65" />
+              <stop offset="100%" stopColor={primaryColor} />
+            </linearGradient>
+          </defs>
+          <path
+            d="M 10 50 A 40 40 0 0 1 90 50"
+            fill="none"
+            stroke="rgba(255,255,255,0.06)"
+            strokeWidth="5.5"
+            strokeLinecap="round"
+          />
+          <path
+            d="M 10 50 A 40 40 0 0 1 90 50"
+            fill="none"
+            stroke={`url(#${gaugeGradId})`}
+            strokeWidth="12"
+            strokeLinecap="round"
+            strokeDasharray={`${(ratio * arcLen).toFixed(1)} ${arcLen}`}
+            opacity={0.07}
+          />
+          <path
+            d="M 10 50 A 40 40 0 0 1 90 50"
+            fill="none"
+            stroke={`url(#${gaugeGradId})`}
+            strokeWidth="8.5"
+            strokeLinecap="round"
+            strokeDasharray={`${(ratio * arcLen).toFixed(1)} ${arcLen}`}
+            opacity={0.16}
+          />
+          <path
+            d="M 10 50 A 40 40 0 0 1 90 50"
+            fill="none"
+            stroke={`url(#${gaugeGradId})`}
+            strokeWidth={gaugeHover ? "6.5" : "5.5"}
+            strokeLinecap="round"
+            strokeDasharray={`${(ratio * arcLen).toFixed(1)} ${arcLen}`}
+          />
+          <text
+            x="50"
+            y="45"
+            textAnchor="middle"
+            className="fill-fg-default text-[14px] font-bold tabular-nums"
+          >
+            {formatValue(val, data.unit)}
+          </text>
+        </svg>
+        <div className="text-[11px] text-white/50">
+          {gaugeHover
+            ? `${Math.round(ratio * 100)}% of target · ${formatValue(remaining, data.unit)} remaining`
+            : `Target: ${formatValue(target, data.unit)} · ${data.deltaLabel}`}
+        </div>
+      </div>
+    );
+  }
+
+  // 10. Scatter / Bubble Plot with Hover Highlight & Tooltip
+  if (widget.widget_type === "scatter") {
+    const pts =
+      data.points && data.points.length > 0
+        ? data.points
+        : data.labels.map((label, i) => ({
+            label,
+            x: (i + 1) * 18,
+            y: primarySeries.values[i] ?? (i + 1) * 15,
+            size: 6 + (i % 3) * 3,
+          }));
+    const maxX = Math.max(...pts.map((p) => p.x), 100);
+    const maxY = Math.max(...pts.map((p) => p.y), 100);
+
+    return (
+      <div className="relative space-y-2" onMouseLeave={() => setHoveredIdx(null)}>
+        {hoveredIdx !== null && pts[hoveredIdx] && (
+          <div className="pointer-events-none absolute right-2 top-2 z-20 rounded-xl border border-white/15 bg-[#101115]/95 px-2.5 py-1.5 text-[10px] shadow-lg">
+            <div className="font-semibold text-fg-default">{pts[hoveredIdx].label}</div>
+            <div className="font-mono text-fg-muted">
+              X: {pts[hoveredIdx].x} · Y: {formatValue(pts[hoveredIdx].y, data.unit)}
+            </div>
+          </div>
+        )}
+
+        <svg
+          viewBox="0 0 260 130"
+          className="w-full h-36 rounded-lg border border-border-subtle/60 bg-surface/50 p-2"
+        >
+          {pts.map((p, idx) => {
+            const cx = 16 + (p.x / maxX) * 224;
+            const cy = 114 - (p.y / maxY) * 96;
+            const color = WIDGET_ACCENT_HEX[WIDGET_ACCENT_PALETTE[idx % WIDGET_ACCENT_PALETTE.length]];
+            const dimmed = hoveredIdx !== null && hoveredIdx !== idx;
+            const active = hoveredIdx === idx;
+            return (
+              <circle
+                key={p.label}
+                cx={cx}
+                cy={cy}
+                r={active ? (p.size ?? 7) + 2.5 : p.size ?? 7}
+                fill={color}
+                fillOpacity={dimmed ? 0.2 : 0.78}
+                stroke={color}
+                strokeWidth={active ? "2.2" : "1.5"}
+                onMouseEnter={() => setHoveredIdx(idx)}
+                className="cursor-pointer"
+              />
+            );
+          })}
+        </svg>
+        <div className="flex flex-wrap gap-2 text-[10px] text-fg-subtle">
+          {pts.map((p, idx) => (
+            <button
+              key={p.label}
+              type="button"
+              onMouseEnter={() => setHoveredIdx(idx)}
+              className={`inline-flex items-center gap-1 cursor-pointer transition ${
+                hoveredIdx === idx ? "font-semibold text-fg-default" : ""
+              }`}
+            >
+              <span
+                className="h-2 w-2 rounded-full"
+                style={{
+                  backgroundColor:
+                    WIDGET_ACCENT_HEX[WIDGET_ACCENT_PALETTE[idx % WIDGET_ACCENT_PALETTE.length]],
+                }}
+              />
+              {p.label}
+            </button>
+          ))}
+        </div>
+      </div>
+    );
+  }
+
+  // 11. Proportional Treemap with Hover Highlight & Value Reveal
+  if (widget.widget_type === "treemap") {
+    const vals = primarySeries.values;
+    const total = vals.reduce((a, b) => a + b, 0) || 1;
+    return (
+      <div
+        className="flex h-36 w-full gap-1.5 overflow-hidden rounded-xl"
+        onMouseLeave={() => setHoveredIdx(null)}
+      >
+        {data.labels.map((label, idx) => {
+          const val = vals[idx] ?? 0;
+          const pct = Math.max(10, Math.round((val / total) * 100));
+          const color = WIDGET_ACCENT_HEX[WIDGET_ACCENT_PALETTE[idx % WIDGET_ACCENT_PALETTE.length]];
+          const dimmed = hoveredIdx !== null && hoveredIdx !== idx;
+          return (
+            <div
+              key={label}
+              onMouseEnter={() => setHoveredIdx(idx)}
+              style={{
+                flexGrow: Math.max(1, val),
+                backgroundColor: color,
+                opacity: dimmed ? 0.35 : 1,
+              }}
+              className="flex flex-col justify-between rounded-lg p-2.5 text-white min-w-[48px] cursor-pointer"
+            >
+              <span className="truncate text-[11px] font-semibold">{label}</span>
+              <div>
+                <div className="font-mono text-xs font-bold tabular-nums">{pct}%</div>
+                {hoveredIdx === idx && (
+                  <div className="font-mono text-[10px] opacity-90">
+                    {formatValue(val, data.unit)}
+                  </div>
+                )}
+              </div>
+            </div>
+          );
+        })}
+      </div>
+    );
+  }
+
+  // 12. Ranked Leaderboard / Data Table with Row Highlight
+  const rows = data.labels.map((label, idx) => ({
+    label,
+    value: primarySeries.values[idx] ?? 0,
+    delta: data.series[1]?.values[idx],
+  }));
+  const maxRow = Math.max(...rows.map((r) => r.value), 1);
+
+  return (
+    <div className="space-y-1.5" onMouseLeave={() => setHoveredIdx(null)}>
+      {rows.map((row, idx) => {
+        const dimmed = hoveredIdx !== null && hoveredIdx !== idx;
+        return (
+          <div
+            key={row.label}
+            onMouseEnter={() => setHoveredIdx(idx)}
+            className={`space-y-1 rounded-lg px-2 py-1 cursor-pointer ${
+              hoveredIdx === idx ? "bg-white/[0.06]" : ""
+            } ${dimmed ? "opacity-45" : "opacity-100"}`}
+          >
+            <div className="flex items-center justify-between text-xs">
+              <span className="font-medium text-fg-default truncate">{row.label}</span>
+              <span className="flex items-center gap-2 font-mono text-[11px] tabular-nums">
+                {row.delta !== undefined && (
+                  <span className="text-status-success">+{row.delta}%</span>
+                )}
+                <span className="text-fg-muted">{formatValue(row.value, data.unit)}</span>
+              </span>
+            </div>
+            <div className="h-1.5 w-full rounded-full bg-surface overflow-hidden">
+              <div
+                className="h-full rounded-full"
+                style={{
+                  width: `${Math.round((row.value / maxRow) * 100)}%`,
+                  backgroundColor: primaryColor,
+                }}
+              />
+            </div>
+          </div>
+        );
+      })}
+    </div>
+  );
+}
