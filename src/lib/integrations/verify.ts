@@ -452,7 +452,7 @@ export async function verifyIntegrationConnection(
         if (!apiKey) return { ok: false, error: "Trello API Key is required" };
         const res = await fetchJsonCheck("https://api.trello.com/1/members/me", {
           headers: {
-            Authorization: `OAuth oauth_consumer_key="${apiKey}", oauth_token="${secretToken}"`,
+            Authorization: `OAuth oauth_consumer_key="${encodeURIComponent(apiKey)}", oauth_token="${encodeURIComponent(secretToken)}"`,
           },
         });
         if (!res.ok) return mapFailure("Trello", res.status);

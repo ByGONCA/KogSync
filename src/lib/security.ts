@@ -15,6 +15,22 @@ interface RateLimitEntry {
 
 const MAX_LOCAL_RATE_LIMIT_ENTRIES = 10_000;
 const rateLimitStore = new Map<string, RateLimitEntry>();
+let cachedRateLimitClient: SupabaseClient<Database> | null = null;
+let cachedRateLimitClientKey = "";
+
+function getRateLimitServiceClient(
+  supabaseUrl: string,
+  supabaseServiceKey: string
+): SupabaseClient<Database> {
+  const cacheKey = `${supabaseUrl}:${supabaseServiceKey}`;
+  if (!cachedRateLimitClient || cachedRateLimitClientKey !== cacheKey) {
+    cachedRateLimitClient = createSupabaseClient<Database>(supabaseUrl, supabaseServiceKey, {
+      auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false },
+    });
+    cachedRateLimitClientKey = cacheKey;
+  }
+  return cachedRateLimitClient;
+}
 
 export interface RateLimitResult {
   allowed: boolean;
@@ -108,9 +124,7 @@ export async function checkDistributedRateLimit(
     process.env.NODE_ENV !== "test"
   ) {
     try {
-      const client = createSupabaseClient<Database>(supabaseUrl, supabaseServiceKey, {
-        auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false },
-      });
+      const client = getRateLimitServiceClient(supabaseUrl, supabaseServiceKey);
       const { data, error } = await client.rpc("check_rate_limit_rpc", {
         p_key: key.slice(0, 256),
         p_max_attempts: maxAttempts,
@@ -151,15 +165,41 @@ export async function checkDistributedRateLimit(
 export function verifySameOrigin(req: Request): boolean {
   const origin = req.headers.get("origin");
   const secFetchSite = req.headers.get("sec-fetch-site");
-  const forwardedHost = req.headers.get("x-forwarded-host");
-  const host = (forwardedHost || req.headers.get("host") || "").split(",")[0]?.trim();
+  const isProd =
+    process.env.NODE_ENV === "production" || process.env.VERCEL_ENV === "production";
 
   if (origin) {
     try {
       const originUrl = new URL(origin);
-      if (process.env.NODE_ENV === "production" && originUrl.protocol !== "https:") {
+      if (isProd && originUrl.protocol !== "https:") {
         return false;
       }
+
+      if (isProd) {
+        const appUrl = getEnv().NEXT_PUBLIC_APP_URL?.trim();
+        if (appUrl && !appUrl.includes("localhost") && !appUrl.includes("127.0.0.1")) {
+          try {
+            const canonicalOrigin = new URL(appUrl).origin.toLowerCase();
+            if (originUrl.origin.toLowerCase() === canonicalOrigin) {
+              return true;
+            }
+          } catch {
+            // Fall through to host header check if NEXT_PUBLIC_APP_URL is malformed
+          }
+        }
+
+        // Only trust x-forwarded-host in production when Cloudflare origin secret is configured
+        const trustForwardedHost = Boolean(process.env.CLOUDFLARE_ORIGIN_VERIFY_SECRET?.trim());
+        const hostHeader = trustForwardedHost
+          ? req.headers.get("x-forwarded-host") || req.headers.get("host")
+          : req.headers.get("host");
+        const host = (hostHeader || "").split(",")[0]?.trim();
+        if (!host) return false;
+        return originUrl.host.toLowerCase() === host.toLowerCase();
+      }
+
+      const forwardedHost = req.headers.get("x-forwarded-host");
+      const host = (forwardedHost || req.headers.get("host") || "").split(",")[0]?.trim();
       if (!host) return false;
       return originUrl.host.toLowerCase() === host.toLowerCase();
     } catch {

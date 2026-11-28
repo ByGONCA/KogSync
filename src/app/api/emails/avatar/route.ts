@@ -3,7 +3,7 @@ import dns from "node:dns/promises";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { getCurrentUserWorkspace } from "@/lib/workspace";
-import { validateOutboundUrl } from "@/lib/security";
+import { checkDistributedRateLimit, validateOutboundUrl } from "@/lib/security";
 
 const QuerySchema = z.object({
   email: z.string().trim().email().max(320),
@@ -76,6 +76,18 @@ export async function GET(req: Request) {
   const { workspace, membership } = await getCurrentUserWorkspace();
   if (!workspace || !membership) {
     return new NextResponse(null, { status: 401 });
+  }
+
+  const rate = await checkDistributedRateLimit(
+    `email-avatar:${workspace.id}:${membership.user_id}`,
+    120,
+    60 * 1000
+  );
+  if (!rate.allowed) {
+    return new NextResponse(null, {
+      status: 429,
+      headers: { "Retry-After": String(rate.retryAfterSeconds) },
+    });
   }
 
   const url = new URL(req.url);

@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useState } from "react";
+import { ChartReveal } from "@/components/motion";
 import {
   WIDGET_ACCENT_HEX,
   WIDGET_ACCENT_PALETTE,
@@ -231,6 +232,7 @@ export function WidgetChartRenderer({
     const dotY = sparkH - ((vals[activeIdx] ?? 0) / maxVal) * sparkH;
 
     return (
+      <ChartReveal chartType="kpi">
       <div className="flex items-end justify-between gap-3 pt-0.5">
         <div className="min-w-0">
           <div className="text-2xl font-bold tracking-tight text-fg-default tabular-nums">
@@ -283,6 +285,7 @@ export function WidgetChartRenderer({
           />
         </svg>
       </div>
+      </ChartReveal>
     );
   }
 
@@ -326,6 +329,7 @@ export function WidgetChartRenderer({
             setHoveredIdx(Math.round(ratio * (count - 1)));
           }}
         >
+          <ChartReveal chartType="area">
           <svg
             viewBox={`0 0 ${chartW} ${chartH}`}
             className="w-full h-36 overflow-visible cursor-crosshair"
@@ -414,6 +418,7 @@ export function WidgetChartRenderer({
               </g>
             )}
           </svg>
+          </ChartReveal>
 
           {/* Floating Tooltip Card */}
           {activeIdx !== null && (
@@ -487,6 +492,7 @@ export function WidgetChartRenderer({
           </div>
         )}
 
+        <ChartReveal chartType="bar">
         <div
           className="relative flex h-36 items-end gap-2 pt-2"
           onMouseLeave={() => setHoveredIdx(null)}
@@ -569,6 +575,7 @@ export function WidgetChartRenderer({
             );
           })}
         </div>
+        </ChartReveal>
       </div>
     );
   }
@@ -602,6 +609,7 @@ export function WidgetChartRenderer({
         className="flex flex-wrap items-center justify-between gap-6 py-1.5"
         onMouseLeave={() => setHoveredIdx(null)}
       >
+        <ChartReveal chartType="donut">
         <div className="relative flex h-32 w-32 shrink-0 items-center justify-center p-1.5">
           <svg className="h-full w-full -rotate-90 overflow-visible" viewBox="0 0 36 36">
             <circle
@@ -652,6 +660,7 @@ export function WidgetChartRenderer({
             </div>
           </div>
         </div>
+        </ChartReveal>
 
         <div className="flex-1 min-w-[140px] space-y-1">
           {segments.map((seg, idx) => {
@@ -735,6 +744,7 @@ export function WidgetChartRenderer({
           </div>
         )}
 
+        <ChartReveal chartType="radar" className="w-full max-w-[240px]">
         <svg viewBox="0 0 200 185" className="w-full max-w-[240px] h-44 overflow-visible">
           {[0.33, 0.66, 1].map((ring) => (
             <polygon
@@ -808,6 +818,7 @@ export function WidgetChartRenderer({
             );
           })}
         </svg>
+        </ChartReveal>
         <div className="flex flex-wrap justify-center gap-3 text-[11px] text-fg-muted">
           {data.series.map((s, idx) => (
             <span key={s.name} className="inline-flex items-center gap-1.5">
@@ -832,6 +843,7 @@ export function WidgetChartRenderer({
 
     return (
       <div className="relative space-y-2.5" onMouseLeave={() => setHoveredIdx(null)}>
+        <ChartReveal chartType="heatmap">
         <div className="grid grid-cols-7 gap-1.5">
           {padded.map((v, idx) => {
             const intensity = Math.max(0.14, v / maxVal);
@@ -851,6 +863,7 @@ export function WidgetChartRenderer({
             );
           })}
         </div>
+        </ChartReveal>
         <div className="flex items-center justify-between text-[10px] text-fg-subtle">
           <span>
             {hoveredIdx !== null
@@ -868,6 +881,7 @@ export function WidgetChartRenderer({
     const vals = primarySeries.values;
     const maxVal = Math.max(...vals, 1);
     return (
+        <ChartReveal chartType="funnel">
       <div className="space-y-2 pt-1" onMouseLeave={() => setHoveredIdx(null)}>
         {data.labels.map((label, idx) => {
           const val = vals[idx] ?? 0;
@@ -909,6 +923,7 @@ export function WidgetChartRenderer({
           );
         })}
       </div>
+      </ChartReveal>
     );
   }
 
@@ -927,6 +942,7 @@ export function WidgetChartRenderer({
         onMouseEnter={() => setGaugeHover(true)}
         onMouseLeave={() => setGaugeHover(false)}
       >
+        <ChartReveal chartType="gauge">
         <svg viewBox="0 0 100 58" className="w-40 h-22 overflow-visible">
           <defs>
             <linearGradient id={gaugeGradId} x1="0" y1="0" x2="1" y2="0">
@@ -976,6 +992,7 @@ export function WidgetChartRenderer({
             {formatValue(val, data.unit)}
           </text>
         </svg>
+        </ChartReveal>
         <div className="text-[11px] text-white/50">
           {gaugeHover
             ? `${Math.round(ratio * 100)}% of target · ${formatValue(remaining, data.unit)} remaining`
@@ -1010,6 +1027,7 @@ export function WidgetChartRenderer({
           </div>
         )}
 
+        <ChartReveal chartType="scatter">
         <svg
           viewBox="0 0 260 130"
           className="w-full h-36 rounded-lg border border-border-subtle/60 bg-surface/50 p-2"
@@ -1036,6 +1054,7 @@ export function WidgetChartRenderer({
             );
           })}
         </svg>
+        </ChartReveal>
         <div className="flex flex-wrap gap-2 text-[10px] text-fg-subtle">
           {pts.map((p, idx) => (
             <button
@@ -1066,6 +1085,7 @@ export function WidgetChartRenderer({
     const vals = primarySeries.values;
     const total = vals.reduce((a, b) => a + b, 0) || 1;
     return (
+      <ChartReveal chartType="treemap">
       <div
         className="flex h-36 w-full gap-1.5 overflow-hidden rounded-xl"
         onMouseLeave={() => setHoveredIdx(null)}
@@ -1099,6 +1119,7 @@ export function WidgetChartRenderer({
           );
         })}
       </div>
+      </ChartReveal>
     );
   }
 

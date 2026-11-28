@@ -3,7 +3,7 @@ import { z } from "zod";
 import { createClient } from "@/lib/supabase/server";
 import { getCurrentUserWorkspace } from "@/lib/workspace";
 import { logger } from "@/lib/logger";
-import { verifySameOrigin } from "@/lib/security";
+import { checkDistributedRateLimit, verifySameOrigin } from "@/lib/security";
 import type { Json, TablesUpdate } from "@/types/database";
 
 const UuidSchema = z.string().uuid();
@@ -49,11 +49,23 @@ export async function PATCH(
       return NextResponse.json({ error: "Forbidden" }, { status: 403 });
     }
 
-    const { workspace, error: wsError } = await getCurrentUserWorkspace();
-    if (!workspace) {
+    const { workspace, membership, error: wsError } = await getCurrentUserWorkspace();
+    if (!workspace || !membership) {
       return NextResponse.json(
         { error: wsError || "Workspace not found" },
         { status: wsError === "Unauthorized" ? 401 : 404 }
+      );
+    }
+
+    const rate = await checkDistributedRateLimit(
+      `overview-write:${workspace.id}:${membership.user_id}`,
+      60,
+      15 * 60 * 1000
+    );
+    if (!rate.allowed) {
+      return NextResponse.json(
+        { error: `Too many requests. Try again in ${rate.retryAfterSeconds}s.` },
+        { status: 429, headers: { "Retry-After": String(rate.retryAfterSeconds) } }
       );
     }
 
@@ -61,7 +73,6 @@ export async function PATCH(
     if (!UuidSchema.safeParse(id).success) {
       return NextResponse.json({ error: "Invalid widget ID" }, { status: 400 });
     }
-
     const body = await request.json().catch(() => null);
     const parsed = UpdateWidgetSchema.safeParse(body);
     if (!parsed.success) {
@@ -88,11 +99,14 @@ export async function PATCH(
       .eq("id", id)
       .eq("workspace_id", workspace.id)
       .select(WIDGET_COLUMNS)
-      .single();
+      .maybeSingle();
 
     if (updateError) {
       logger.error("Failed to update widget", { id, error: updateError.message });
       return NextResponse.json({ error: "Failed to update widget" }, { status: 500 });
+    }
+    if (!updated) {
+      return NextResponse.json({ error: "Widget not found" }, { status: 404 });
     }
 
     return NextResponse.json({ widget: updated });
@@ -113,11 +127,23 @@ export async function DELETE(
       return NextResponse.json({ error: "Forbidden" }, { status: 403 });
     }
 
-    const { workspace, error: wsError } = await getCurrentUserWorkspace();
-    if (!workspace) {
+    const { workspace, membership, error: wsError } = await getCurrentUserWorkspace();
+    if (!workspace || !membership) {
       return NextResponse.json(
         { error: wsError || "Workspace not found" },
         { status: wsError === "Unauthorized" ? 401 : 404 }
+      );
+    }
+
+    const rate = await checkDistributedRateLimit(
+      `overview-write:${workspace.id}:${membership.user_id}`,
+      60,
+      15 * 60 * 1000
+    );
+    if (!rate.allowed) {
+      return NextResponse.json(
+        { error: `Too many requests. Try again in ${rate.retryAfterSeconds}s.` },
+        { status: 429, headers: { "Retry-After": String(rate.retryAfterSeconds) } }
       );
     }
 
@@ -128,15 +154,20 @@ export async function DELETE(
 
     const supabase = await createClient();
 
-    const { error: deleteError } = await supabase
+    const { data: deleted, error: deleteError } = await supabase
       .from("dashboard_widgets")
       .delete()
       .eq("id", id)
-      .eq("workspace_id", workspace.id);
+      .eq("workspace_id", workspace.id)
+      .select("id")
+      .maybeSingle();
 
     if (deleteError) {
       logger.error("Failed to delete widget", { id, error: deleteError.message });
       return NextResponse.json({ error: "Failed to delete widget" }, { status: 500 });
+    }
+    if (!deleted) {
+      return NextResponse.json({ error: "Widget not found" }, { status: 404 });
     }
 
     return NextResponse.json({ ok: true });

@@ -13,10 +13,18 @@ import { logger } from "@/lib/logger";
 
 async function getClientIp(): Promise<string> {
   const hdrs = await headers();
-  const cfIp = hdrs.get("cf-connecting-ip")?.trim();
-  if (cfIp) return cfIp;
-  const forwarded = hdrs.get("x-forwarded-for")?.split(",")[0]?.trim();
-  return forwarded || "unknown";
+  if (process.env.CLOUDFLARE_ORIGIN_VERIFY_SECRET?.trim()) {
+    const cfIp = hdrs.get("cf-connecting-ip")?.trim();
+    if (cfIp) return cfIp;
+  }
+  const realIp = hdrs.get("x-real-ip")?.trim();
+  if (realIp) return realIp;
+  const forwarded = hdrs.get("x-forwarded-for");
+  if (forwarded) {
+    const parts = forwarded.split(",").map((s) => s.trim()).filter(Boolean);
+    if (parts.length > 0) return parts[parts.length - 1];
+  }
+  return "unknown";
 }
 
 export async function loginAction(formData: FormData): Promise<void> {
@@ -45,12 +53,21 @@ export async function loginAction(formData: FormData): Promise<void> {
   const { email, password } = parseResult.data;
   const normalizedEmail = email.toLowerCase();
 
-  const rate = await checkDistributedRateLimit(
-    `auth:login:${clientIp}:${normalizedEmail}`,
-    10,
-    15 * 60 * 1000
-  );
-  if (!rate.allowed) {
+  const [rate, acctRate] = await Promise.all([
+    checkDistributedRateLimit(
+      `auth:login:${clientIp}:${normalizedEmail}`,
+      10,
+      15 * 60 * 1000,
+      { failClosedInProd: true }
+    ),
+    checkDistributedRateLimit(
+      `auth:login:acct:${normalizedEmail}`,
+      20,
+      15 * 60 * 1000,
+      { failClosedInProd: true }
+    ),
+  ]);
+  if (!rate.allowed || !acctRate.allowed) {
     logger.warn("Login rate limit exceeded", { ip: clientIp });
     redirect("/login?code=rate_limited");
   }
@@ -98,7 +115,8 @@ export async function signupAction(formData: FormData): Promise<void> {
   const rate = await checkDistributedRateLimit(
     `auth:signup:${clientIp}`,
     5,
-    15 * 60 * 1000
+    15 * 60 * 1000,
+    { failClosedInProd: true }
   );
   if (!rate.allowed) {
     logger.warn("Signup rate limit exceeded", { ip: clientIp });

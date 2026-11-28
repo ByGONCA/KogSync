@@ -16,7 +16,7 @@ export function getEncryptionKey(): Buffer {
     process.env.KOGSYNC_ENCRYPTION_KEY?.trim();
 
   if (!envKey) {
-    if (process.env.NODE_ENV === "production") {
+    if (process.env.NODE_ENV === "production" || process.env.VERCEL_ENV === "production") {
       throw new Error(
         "Missing encryption key in production: set INTEGRATION_TOKEN_ENCRYPTION_KEY or KOGSYNC_ENCRYPTION_KEY."
       );

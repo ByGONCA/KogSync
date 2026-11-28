@@ -29,7 +29,16 @@ import {
   X,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import {
+  FastSpinner,
+  IndeterminateBar,
+  ShimmerSkeleton,
+  TabTransition,
+  TextShimmer,
+} from "@/components/motion";
 import { useTheme } from "@/components/theme/ThemeProvider";
+import { stripLightBackgroundsForDarkMode } from "@/lib/emails/sanitize";
+import { safeHttpUrl, safeHttpsUrl } from "@/lib/url";
 import type {
   EmailActionType,
   EmailFeedResponse,
@@ -153,6 +162,7 @@ function SenderAvatar({
 }
 
 function buildEmailSrcDoc(bodyHtml: string, isDark: boolean): string {
+  const renderedHtml = isDark ? stripLightBackgroundsForDarkMode(bodyHtml) : bodyHtml;
   const textColor = isDark ? "#e4e4e7" : "#18181b";
   const mutedColor = isDark ? "#a1a1aa" : "#52525b";
   const linkColor = isDark ? "#16a34a" : "#2563eb";
@@ -196,7 +206,7 @@ function buildEmailSrcDoc(bodyHtml: string, isDark: boolean): string {
   a[style*="background"] { color: #ffffff !important; text-decoration: none; }
 </style>
 </head>
-<body>${bodyHtml}</body>
+<body>${renderedHtml}</body>
 </html>`;
 }
 
@@ -384,6 +394,28 @@ export function EmailsView() {
   const composeTriggerRef = useRef<HTMLButtonElement | null>(null);
   const composeToInputRef = useRef<HTMLInputElement | null>(null);
 
+  // Consume one-shot AI compose draft handoff from KogAI
+  useEffect(() => {
+    try {
+      const raw = window.sessionStorage.getItem("kogsync_email_compose_draft");
+      if (!raw) return;
+      window.sessionStorage.removeItem("kogsync_email_compose_draft");
+      const parsed = JSON.parse(raw) as {
+        subject?: string;
+        bodyText?: string;
+        createdAt?: number;
+      };
+      if (typeof parsed?.createdAt === "number" && Date.now() - parsed.createdAt > 60_000) {
+        return;
+      }
+      if (typeof parsed?.subject === "string") setComposeSubject(parsed.subject);
+      if (typeof parsed?.bodyText === "string") setComposeBody(parsed.bodyText);
+      setComposeOpen(true);
+    } catch {
+      // ignore malformed draft
+    }
+  }, []);
+
   // OAuth redirect feedback
   useEffect(() => {
     const connected = searchParams.get("connected");
@@ -425,8 +457,15 @@ export function EmailsView() {
     return () => clearTimeout(t);
   }, [searchInput, fromFilter, toFilter, domainFilter]);
 
+  const feedAbortRef = useRef<AbortController | null>(null);
+  const detailAbortRef = useRef<AbortController | null>(null);
+
   const fetchFeed = useCallback(
     async (opts: { append: boolean; gmailCursor?: string | null; outlookCursor?: string | null }) => {
+      feedAbortRef.current?.abort();
+      const controller = new AbortController();
+      feedAbortRef.current = controller;
+
       if (opts.append) setLoadingMore(true);
       else setLoading(true);
       setErrorMsg(null);
@@ -446,7 +485,10 @@ export function EmailsView() {
         if (opts.append && opts.gmailCursor) params.set("gmailCursor", opts.gmailCursor);
         if (opts.append && opts.outlookCursor) params.set("outlookCursor", opts.outlookCursor);
 
-        const res = await fetch(`/api/emails?${params.toString()}`, { cache: "no-store" });
+        const res = await fetch(`/api/emails?${params.toString()}`, {
+          cache: "no-store",
+          signal: controller.signal,
+        });
         const data = (await res.json()) as EmailFeedResponse & { error?: string };
 
         if (!res.ok) {
@@ -479,10 +521,13 @@ export function EmailsView() {
           });
         }
       } catch (err) {
+        if (err instanceof DOMException && err.name === "AbortError") return;
         setErrorMsg(err instanceof Error ? err.message : "Unable to load emails");
       } finally {
-        setLoading(false);
-        setLoadingMore(false);
+        if (feedAbortRef.current === controller) {
+          setLoading(false);
+          setLoadingMore(false);
+        }
       }
     },
     [
@@ -500,6 +545,9 @@ export function EmailsView() {
 
   useEffect(() => {
     void fetchFeed({ append: false });
+    return () => {
+      feedAbortRef.current?.abort();
+    };
   }, [fetchFeed]);
 
   // Infinite scroll observer
@@ -569,6 +617,10 @@ export function EmailsView() {
         return;
       }
 
+      detailAbortRef.current?.abort();
+      const controller = new AbortController();
+      detailAbortRef.current = controller;
+
       setDetailLoadingKey(key);
       setDetailErrorMap((prev) => {
         const copy = { ...prev };
@@ -579,23 +631,30 @@ export function EmailsView() {
       try {
         const res = await fetch(
           `/api/emails/${item.provider}/${encodeURIComponent(item.id)}`,
-          { cache: "no-store" }
+          { cache: "no-store", signal: controller.signal }
         );
         const data = (await res.json()) as { messages?: EmailMessageDetail[]; error?: string };
         if (!res.ok || !Array.isArray(data.messages)) {
           throw new Error(data.error || "Failed to load conversation");
+        }
+        if (detailCacheRef.current.size >= 50 && !detailCacheRef.current.has(key)) {
+          const oldest = detailCacheRef.current.keys().next().value;
+          if (oldest) detailCacheRef.current.delete(oldest);
         }
         detailCacheRef.current.set(key, data.messages);
         const last = data.messages[data.messages.length - 1];
         setExpandedMsgIds(last ? new Set([last.id]) : new Set());
         setCacheTick((t) => t + 1);
       } catch (err) {
+        if (err instanceof DOMException && err.name === "AbortError") return;
         setDetailErrorMap((prev) => ({
           ...prev,
           [key]: err instanceof Error ? err.message : "Unable to load message",
         }));
       } finally {
-        setDetailLoadingKey(null);
+        if (detailAbortRef.current === controller) {
+          setDetailLoadingKey(null);
+        }
       }
     },
     []
@@ -678,7 +737,11 @@ export function EmailsView() {
       if (!res.ok || !data.authUrl) {
         throw new Error(data.error || `Unable to start ${PROVIDER_META[provider].name} sign-in`);
       }
-      window.location.href = data.authUrl;
+      const safeAuthUrl = safeHttpsUrl(data.authUrl);
+      if (!safeAuthUrl) {
+        throw new Error("Invalid OAuth authorization URL.");
+      }
+      window.location.href = safeAuthUrl;
     } catch (err) {
       setBannerMsg({
         kind: "error",
@@ -1218,15 +1281,20 @@ export function EmailsView() {
           </div>
 
           {/* Scrollable Thread List */}
-          <div className="flex-1 overflow-y-auto [contain:content]">
+          <div className="kogsync-smooth-scroll flex-1 overflow-y-auto [contain:content]">
             {loading ? (
               <div className="divide-y divide-border-subtle">
+                <IndeterminateBar />
                 {Array.from({ length: 6 }).map((_, idx) => (
-                  <div key={idx} className="flex items-start gap-3 p-3.5 animate-pulse">
-                    <div className="h-8 w-8 rounded-full bg-elevated shrink-0" />
+                  <div
+                    key={idx}
+                    style={{ animationDelay: `${idx * 40}ms` }}
+                    className="kogsync-tab-enter flex items-start gap-3 p-3.5"
+                  >
+                    <ShimmerSkeleton className="h-8 w-8 rounded-full shrink-0" />
                     <div className="flex-1 space-y-2">
-                      <div className="h-3 w-1/2 rounded bg-elevated" />
-                      <div className="h-2.5 w-3/4 rounded bg-elevated" />
+                      <ShimmerSkeleton className="h-3 w-1/2" />
+                      <ShimmerSkeleton className="h-2.5 w-3/4" />
                     </div>
                   </div>
                 ))}
@@ -1265,7 +1333,7 @@ export function EmailsView() {
                       {group.label}
                     </div>
                     <div className="divide-y divide-border-subtle">
-                      {group.entries.map((item) => {
+                      {group.entries.map((item, entryIdx) => {
                         const key = `${item.provider}:${item.id}`;
                         const isSelected = selectedKey === key;
                         const isChecked = checkedKeys.has(key);
@@ -1470,7 +1538,7 @@ export function EmailsView() {
 
           {/* Bottom Multi-Select Bulk Action Bar */}
           {checkedKeys.size > 0 && (
-            <div className="shrink-0 px-2.5 pb-2 pt-1">
+            <div className="kogsync-bar-up-enter shrink-0 px-2.5 pb-2 pt-1">
               <div className="glass-popover flex items-center justify-between gap-2 rounded-xl border px-2.5 py-1.5 shadow-lg text-xs">
                 <div className="inline-flex items-center gap-1.5 rounded-lg border border-border-subtle bg-elevated px-2 py-1 font-medium text-fg-default whitespace-nowrap">
                   <span>
@@ -1568,7 +1636,8 @@ export function EmailsView() {
         </aside>
 
         {/* RIGHT PANE: Thread Reading View + Stacked Accordion Messages */}
-        <section className="flex min-h-0 flex-col overflow-y-auto p-5 md:p-7">
+        <section className="kogsync-smooth-scroll flex min-h-0 flex-col overflow-y-auto p-5 md:p-7">
+          <TabTransition transitionKey={selectedKey ?? "empty"} className="flex-1 flex flex-col">
           {!selectedThread ? (
             <div className="mx-auto flex max-w-md flex-1 flex-col items-center justify-center text-center py-8 space-y-4">
               <div>
@@ -1658,9 +1727,19 @@ export function EmailsView() {
 
               {/* Stacked Accordion Messages Card */}
               {isDetailLoading ? (
-                <div className="rounded-xl border border-border-subtle bg-surface p-6 flex items-center gap-2 text-xs text-fg-muted">
-                  <Loader2 className="h-4 w-4 animate-spin text-brand-primary" />
-                  <span>Loading conversation...</span>
+                <div className="rounded-xl border border-border-subtle bg-surface overflow-hidden">
+                  <IndeterminateBar />
+                  <div className="p-6 space-y-4">
+                    <div className="flex items-center gap-2.5 text-xs text-fg-muted">
+                      <FastSpinner />
+                      <TextShimmer>Loading conversation...</TextShimmer>
+                    </div>
+                    <div className="space-y-2.5">
+                      <ShimmerSkeleton className="h-3.5 w-1/3" />
+                      <ShimmerSkeleton className="h-3 w-full" />
+                      <ShimmerSkeleton className="h-3 w-5/6" />
+                    </div>
+                  </div>
                 </div>
               ) : selectedDetailErr ? (
                 <div className="flex items-center justify-between rounded-xl border border-rose-500/30 bg-rose-500/10 px-4 py-3 text-xs text-rose-600 dark:text-rose-300">
@@ -1829,9 +1908,9 @@ export function EmailsView() {
                           <Forward className="h-3.5 w-3.5" />
                           <span>Forward</span>
                         </Button>
-                        {selectedThread.webUrl && (
+                        {safeHttpUrl(selectedThread.webUrl) && (
                           <a
-                            href={selectedThread.webUrl}
+                            href={safeHttpUrl(selectedThread.webUrl)!}
                             target="_blank"
                             rel="noopener noreferrer"
                             className="inline-flex h-8 items-center gap-1.5 rounded-xl border border-border-subtle bg-elevated/60 px-3 text-xs font-medium text-fg-default hover:bg-elevated"
@@ -1875,13 +1954,19 @@ export function EmailsView() {
                                 key={opt.id}
                                 type="button"
                                 onClick={() => {
-                                  const transcript = selectedDetailMessages
-                                    .map(
-                                      (m) =>
-                                        `From: ${m.fromName}${m.fromEmail ? ` <${m.fromEmail}>` : ""}\nDate: ${m.sentAt || ""}\n\n${m.bodyText.slice(0, 1500)}`
-                                    )
-                                    .join("\n\n---\n\n")
-                                    .slice(0, 8000);
+                                  const messages = selectedDetailMessages || [];
+                                  const transcript =
+                                    messages.length > 0
+                                      ? messages
+                                          .map(
+                                            (m) =>
+                                              `From: ${m.fromName}${m.fromEmail ? ` <${m.fromEmail}>` : ""}\nDate: ${m.sentAt || ""}\n\n${m.bodyText.slice(0, 1500)}`
+                                          )
+                                          .join("\n\n---\n\n")
+                                          .slice(0, 8000)
+                                      : selectedThread.snippet
+                                        ? `From: ${selectedThread.fromName}\nSnippet: ${selectedThread.snippet}`
+                                        : `From: ${selectedThread.fromName}\nSubject: ${selectedThread.subject}`;
                                   const actionPrompt =
                                     opt.id === "summarize"
                                       ? "Summarize this email thread and highlight the key points."
@@ -1890,16 +1975,24 @@ export function EmailsView() {
                                         : opt.id === "draft"
                                           ? "Draft a clear, concise reply to this email thread."
                                           : "";
+                                  const payload = {
+                                    kind: "email",
+                                    id: `email-${selectedThread.provider}-${selectedThread.id}`,
+                                    label: selectedThread.subject,
+                                    detail: `${PROVIDER_META[selectedThread.provider].name} · ${selectedThread.fromName}`,
+                                    content: `Subject: ${selectedThread.subject}\n\n${transcript}`,
+                                    prompt: actionPrompt,
+                                    strictContext: true,
+                                    createdAt: Date.now(),
+                                  };
                                   try {
                                     window.sessionStorage.setItem(
+                                      "kogsync_ask_context_handoff",
+                                      JSON.stringify(payload)
+                                    );
+                                    window.sessionStorage.setItem(
                                       "kogsync_ask_email_context",
-                                      JSON.stringify({
-                                        id: `email-${selectedThread.provider}-${selectedThread.id}`,
-                                        label: selectedThread.subject,
-                                        detail: `${PROVIDER_META[selectedThread.provider].name} · ${selectedThread.fromName}`,
-                                        content: `Subject: ${selectedThread.subject}\n\n${transcript}`,
-                                        prompt: actionPrompt,
-                                      })
+                                      JSON.stringify(payload)
                                     );
                                   } catch {
                                     // ignore storage errors
@@ -1980,6 +2073,7 @@ export function EmailsView() {
               ) : null}
             </div>
           )}
+          </TabTransition>
         </section>
       </div>
 

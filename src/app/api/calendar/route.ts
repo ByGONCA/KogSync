@@ -102,22 +102,26 @@ export async function GET(req: Request) {
     const supabase = await createClient();
     const oauthReady = getOAuthReadinessMap();
 
+    let nativeQuery = supabase
+      .from("workspace_calendar_items")
+      .select(
+        "id, title, description, item_type, status, start_at, end_at, all_day, location, meeting_url, visibility, created_by"
+      )
+      .eq("workspace_id", workspace.id)
+      .gte("start_at", parsed.data.start)
+      .lte("start_at", parsed.data.end);
+
+    if (membership.role !== "owner") {
+      nativeQuery = nativeQuery.or(`visibility.eq.workspace,created_by.eq.${userId}`);
+    }
+
     const [connRes, nativeRes] = await Promise.all([
       supabase
         .from("workspace_integrations")
         .select("provider_id, status, display_label, external_account_id, config")
         .eq("workspace_id", workspace.id)
         .in("provider_id", [...CALENDAR_PROVIDER_IDS]),
-      supabase
-        .from("workspace_calendar_items")
-        .select(
-          "id, title, description, item_type, status, start_at, end_at, all_day, location, meeting_url, visibility, created_by"
-        )
-        .eq("workspace_id", workspace.id)
-        .gte("start_at", parsed.data.start)
-        .lte("start_at", parsed.data.end)
-        .order("start_at", { ascending: true })
-        .limit(200),
+      nativeQuery.order("start_at", { ascending: true }).limit(200),
     ]);
 
     if (connRes.error) {

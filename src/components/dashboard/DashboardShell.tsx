@@ -12,10 +12,17 @@ import {
   GitFork,
   Orbit,
   Receipt,
-  Tv,
   Zap,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import {
+  IndeterminateBar,
+  ScrollReveal,
+  ShimmerSkeleton,
+  SmoothScrollProvider,
+  StaggerItem,
+  TabTransition,
+} from "@/components/motion";
 import { useTheme } from "@/components/theme/ThemeProvider";
 import { VelaSidebar } from "./VelaSidebar";
 import { TopBar, type TopBarBreadcrumb } from "./TopBar";
@@ -24,6 +31,7 @@ import { AnalyticsView } from "./AnalyticsView";
 import { INITIAL_INBOX_ITEMS, InboxView, type InboxItem } from "./InboxView";
 import { EmailsView } from "./emails/EmailsView";
 import { CalendarView } from "./calendar/CalendarView";
+import { WhiteboardsWorkspace } from "./whiteboards/WhiteboardsWorkspace";
 import { SettingsHealthView } from "./SettingsHealthView";
 import { CommandPalette } from "./CommandPalette";
 import { KnowledgeBrowserView } from "./knowledge/KnowledgeBrowserView";
@@ -67,23 +75,31 @@ function ModuleShellPlaceholder({
   onBackHome: () => void;
 }) {
   return (
-    <div className="mx-auto flex w-full max-w-3xl flex-col items-center justify-center px-6 py-20 text-center">
-      <div className="mb-4 flex h-12 w-12 items-center justify-center rounded-2xl border border-border-subtle bg-elevated/60">
-        <Icon strokeWidth={1.5} className="h-5 w-5 text-brand-accent" />
-      </div>
-      <h2 className="text-xl font-semibold text-fg-default">{title}</h2>
-      <p className="mt-2 max-w-md text-xs leading-relaxed text-fg-muted">{description}</p>
-      <Button
-        type="button"
-        variant="secondary"
-        size="sm"
-        onClick={onBackHome}
-        className="mt-6"
-      >
-        <Orbit strokeWidth={1.5} className="text-brand-primary" />
-        <span>Return to KogAI</span>
-      </Button>
-    </div>
+    <ScrollReveal className="mx-auto flex w-full max-w-3xl flex-col items-center justify-center px-6 py-20 text-center">
+      <StaggerItem index={0}>
+        <div className="mb-4 flex h-12 w-12 items-center justify-center rounded-2xl border border-border-subtle bg-elevated/60">
+          <Icon strokeWidth={1.5} className="h-5 w-5 text-brand-accent" />
+        </div>
+      </StaggerItem>
+      <StaggerItem index={1}>
+        <h2 className="text-xl font-semibold text-fg-default">{title}</h2>
+      </StaggerItem>
+      <StaggerItem index={2}>
+        <p className="mt-2 max-w-md text-xs leading-relaxed text-fg-muted">{description}</p>
+      </StaggerItem>
+      <StaggerItem index={3}>
+        <Button
+          type="button"
+          variant="secondary"
+          size="sm"
+          onClick={onBackHome}
+          className="mt-6"
+        >
+          <Orbit strokeWidth={1.5} className="text-brand-primary" />
+          <span>Return to KogAI</span>
+        </Button>
+      </StaggerItem>
+    </ScrollReveal>
   );
 }
 
@@ -97,13 +113,19 @@ export function DashboardShell({
   const pathname = usePathname();
   const [currentUser, setCurrentUser] = useState(user);
   const [currentWorkspace, setCurrentWorkspace] = useState(workspace);
-  const { setDensity } = useTheme();
+  const { setDensity, setReduceMotion } = useTheme();
   const savedDensity = currentUser.metadata?.preferences?.density;
+  const savedReduceMotion = currentUser.metadata?.preferences?.reduce_motion;
   useEffect(() => {
     if (savedDensity === "compact" || savedDensity === "comfortable") {
       setDensity(savedDensity);
     }
   }, [savedDensity, setDensity]);
+  useEffect(() => {
+    if (typeof savedReduceMotion === "boolean") {
+      setReduceMotion(savedReduceMotion);
+    }
+  }, [savedReduceMotion, setReduceMotion]);
   const activeView = pathToView(pathname);
   const [activeSubTab, setActiveSubTab] = useState<DashboardSubTab>("overview");
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
@@ -320,9 +342,12 @@ export function DashboardShell({
   };
 
   const handleCreatePage = async (title: string, folderId: string) => {
-    const tempId = `page-${idSeq.current++}`;
+    const pageId =
+      typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
+        ? crypto.randomUUID()
+        : `page-${idSeq.current++}`;
     const optimistic: KnowledgePage = {
-      id: tempId,
+      id: pageId,
       title,
       folderId,
       updatedAt: "Just now",
@@ -332,13 +357,14 @@ export function DashboardShell({
       content: `# ${title}\n\nWorkspace page ready for notes and documentation.`,
     };
     setPages((prev) => [optimistic, ...prev.map((p) => ({ ...p, updatedOrder: p.updatedOrder + 1 }))]);
-    handleSelectKnowledge({ kind: "page", pageId: tempId });
+    handleSelectKnowledge({ kind: "page", pageId });
 
     try {
       const res = await fetch("/api/knowledge/pages", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
+          id: pageId,
           title,
           folderId: folderId || null,
         }),
@@ -358,27 +384,74 @@ export function DashboardShell({
           const saved = data.page;
           setPages((prev) =>
             prev.map((p) =>
-              p.id === tempId
+              p.id === pageId
                 ? {
+                    ...p,
                     id: saved.id,
                     title: saved.title,
                     folderId: saved.folder_id ?? "",
                     updatedAt: "Just now",
                     updatedOrder: 0,
                     starred: saved.starred,
-                    excerpt: saved.excerpt,
-                    content: saved.content,
                   }
                 : p
             )
           );
-          handleSelectKnowledge({ kind: "page", pageId: saved.id });
+          if (saved.id !== pageId) {
+            handleSelectKnowledge({ kind: "page", pageId: saved.id });
+          }
         }
       }
     } catch {
       // Optimistic fallback kept
     }
   };
+
+  const handleHydratePageContent = useCallback((pageId: string, content: string) => {
+    setPages((prev) =>
+      prev.map((p) => (p.id === pageId && p.content === undefined ? { ...p, content } : p))
+    );
+  }, []);
+
+  const handleSavePageContent = useCallback(
+    async (
+      pageId: string,
+      updates: { title?: string; content?: string; excerpt?: string }
+    ): Promise<{ ok: boolean; error?: string }> => {
+      setPages((prev) =>
+        prev.map((p) =>
+          p.id === pageId
+            ? {
+                ...p,
+                ...(updates.title !== undefined ? { title: updates.title } : {}),
+                ...(updates.content !== undefined ? { content: updates.content } : {}),
+                ...(updates.excerpt !== undefined ? { excerpt: updates.excerpt } : {}),
+                updatedAt: "Just now",
+              }
+            : p
+        )
+      );
+
+      try {
+        const res = await fetch(`/api/knowledge/pages/${pageId}`, {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(updates),
+        });
+        if (!res.ok) {
+          const errBody = (await res.json().catch(() => null)) as { error?: string } | null;
+          return { ok: false, error: errBody?.error || `Save failed (${res.status})` };
+        }
+        return { ok: true };
+      } catch (err) {
+        return {
+          ok: false,
+          error: err instanceof Error ? err.message : "Network error while saving",
+        };
+      }
+    },
+    []
+  );
 
   const handleRename = (kind: "folder" | "page", id: string, newName: string) => {
     if (kind === "folder") {
@@ -569,13 +642,13 @@ export function DashboardShell({
           role="dialog"
           aria-modal="true"
           aria-label="Navigation menu"
-          className="fixed inset-0 z-40 flex bg-black/60 md:hidden p-2"
+          className="kogsync-scrim-enter fixed inset-0 z-40 flex bg-black/60 md:hidden p-2"
           onClick={() => setMobileMenuOpen(false)}
           onKeyDown={(e) => {
             if (e.key === "Escape") setMobileMenuOpen(false);
           }}
         >
-          <div className="h-full rounded-2xl border border-border-subtle bg-canvas overflow-hidden" onClick={(e) => e.stopPropagation()}>
+          <div className="kogsync-drawer-enter h-full rounded-2xl border border-border-subtle bg-canvas overflow-hidden" onClick={(e) => e.stopPropagation()}>
             <VelaSidebar
               activeView={activeView}
               onSelectView={(v) => {
@@ -640,7 +713,7 @@ export function DashboardShell({
             }}
           />
 
-          <div
+          <SmoothScrollProvider
             data-edge-to-edge={
               activeView === "emails" || activeView === "calendar" ? "true" : undefined
             }
@@ -650,6 +723,14 @@ export function DashboardShell({
                 : "overflow-y-auto"
             }`}
           >
+            <TabTransition
+              transitionKey={
+                activeView === "dashboard" || activeView === "analytics"
+                  ? `${activeView}-${activeSubTab}`
+                  : activeView
+              }
+              className="h-full"
+            >
             {activeView === "ask" && (
               <AskHomeView
                 workspace={workspace}
@@ -688,8 +769,9 @@ export function DashboardShell({
             {activeView === "emails" && (
               <React.Suspense
                 fallback={
-                  <div className="mx-auto w-[90%] max-w-6xl py-6">
-                    <div className="h-40 rounded-2xl border border-border-subtle bg-surface animate-pulse" />
+                  <div className="mx-auto w-[90%] max-w-6xl py-6 space-y-3">
+                    <IndeterminateBar />
+                    <ShimmerSkeleton className="h-40 rounded-2xl border border-border-subtle bg-surface" />
                   </div>
                 }
               >
@@ -700,8 +782,9 @@ export function DashboardShell({
             {activeView === "calendar" && (
               <React.Suspense
                 fallback={
-                  <div className="mx-auto w-[90%] max-w-6xl py-6">
-                    <div className="h-40 rounded-2xl border border-border-subtle bg-surface animate-pulse" />
+                  <div className="mx-auto w-[90%] max-w-6xl py-6 space-y-3">
+                    <IndeterminateBar />
+                    <ShimmerSkeleton className="h-40 rounded-2xl border border-border-subtle bg-surface" />
                   </div>
                 }
               >
@@ -743,6 +826,8 @@ export function DashboardShell({
                 }}
                 onDeleteFolder={handleDeleteFolder}
                 onDeletePage={handleDeletePage}
+                onSavePageContent={handleSavePageContent}
+                onHydratePageContent={handleHydratePageContent}
               />
             )}
 
@@ -756,12 +841,7 @@ export function DashboardShell({
             )}
 
             {activeView === "whiteboards" && (
-              <ModuleShellPlaceholder
-                title="Visual Whiteboards"
-                description="Infinite canvas for visual idea incubation, architecture sketches, and system diagrams."
-                icon={Tv}
-                onBackHome={() => handleSelectView("dashboard")}
-              />
+              <WhiteboardsWorkspace userInitials={currentUser.initials} />
             )}
 
             {activeView === "meetings" && (
@@ -835,7 +915,8 @@ export function DashboardShell({
                 onBackHome={() => handleSelectView("dashboard")}
               />
             )}
-          </div>
+            </TabTransition>
+          </SmoothScrollProvider>
         </main>
       </div>
         </>

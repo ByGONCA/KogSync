@@ -921,6 +921,59 @@ export type Database = {
           },
         ]
       }
+      workspace_whiteboards: {
+        Row: {
+          board_data: Json
+          category: string
+          content_hash: string
+          created_at: string
+          created_by: string
+          element_count: number
+          id: string
+          starred: boolean
+          title: string
+          updated_at: string
+          visibility: string
+          workspace_id: string
+        }
+        Insert: {
+          board_data?: Json
+          category?: string
+          content_hash?: string
+          created_at?: string
+          created_by: string
+          element_count?: number
+          id?: string
+          starred?: boolean
+          title: string
+          updated_at?: string
+          visibility?: string
+          workspace_id: string
+        }
+        Update: {
+          board_data?: Json
+          category?: string
+          content_hash?: string
+          created_at?: string
+          created_by?: string
+          element_count?: number
+          id?: string
+          starred?: boolean
+          title?: string
+          updated_at?: string
+          visibility?: string
+          workspace_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "workspace_whiteboards_workspace_id_fkey"
+            columns: ["workspace_id"]
+            isOneToOne: false
+            referencedRelation: "workspaces"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       workspaces: {
         Row: {
           created_at: string
@@ -950,6 +1003,13 @@ export type Database = {
       [_ in never]: never
     }
     Functions: {
+      reorder_dashboard_widgets: {
+        Args: {
+          p_ordered_ids: string[];
+          p_workspace_id: string;
+        };
+        Returns: undefined;
+      };
       grant_or_adjust_ai_credits: {
         Args: {
           p_actor_user_id: string | null

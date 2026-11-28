@@ -89,11 +89,15 @@ export async function PATCH(
     }
 
     const supabase = await createClient();
-    const { data, error } = await supabase
+    let updateQuery = supabase
       .from("workspace_calendar_items")
       .update(patch)
       .eq("id", rawId)
-      .eq("workspace_id", workspace.id)
+      .eq("workspace_id", workspace.id);
+    if (membership.role !== "owner") {
+      updateQuery = updateQuery.eq("created_by", membership.user_id);
+    }
+    const { data, error } = await updateQuery
       .select("id, status, updated_at")
       .maybeSingle();
 
@@ -150,11 +154,15 @@ export async function DELETE(
     }
 
     const supabase = await createClient();
-    const { data, error } = await supabase
+    let deleteQuery = supabase
       .from("workspace_calendar_items")
       .delete()
       .eq("id", rawId)
-      .eq("workspace_id", workspace.id)
+      .eq("workspace_id", workspace.id);
+    if (membership.role !== "owner") {
+      deleteQuery = deleteQuery.eq("created_by", membership.user_id);
+    }
+    const { data, error } = await deleteQuery
       .select("id")
       .maybeSingle();
 

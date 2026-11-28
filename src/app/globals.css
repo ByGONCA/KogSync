@@ -248,17 +248,307 @@ html[data-density="compact"] .divide-y > * {
 }
 
 .animate-kogsync-enter {
-  animation: kogsync-enter 380ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation: kogsync-enter 320ms cubic-bezier(0.16, 1, 0.3, 1) both;
 }
 
 .animate-kogsync-folder-open {
-  animation: kogsync-folder-open 280ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation: kogsync-folder-open 240ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.kogsync-smooth-scroll {
+  scroll-behavior: smooth;
+  overscroll-behavior-y: contain;
+  -webkit-overflow-scrolling: touch;
+}
+
+@keyframes kogsync-tab-materialize {
+  from {
+    opacity: 0;
+    transform: translateY(10px) scale(0.99);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes kogsync-aside-right-in {
+  from {
+    opacity: 0;
+    transform: translateX(20px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+@keyframes kogsync-drawer-in {
+  from {
+    opacity: 0;
+    transform: translateX(-20px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+@keyframes kogsync-popover-in {
+  from {
+    opacity: 0;
+    transform: translateY(-4px) scale(0.96);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes kogsync-bar-up-in {
+  from {
+    opacity: 0;
+    transform: translateY(14px) scale(0.97);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.kogsync-drawer-enter {
+  animation: kogsync-drawer-in 550ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.kogsync-scrim-enter {
+  transition: opacity 380ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+@starting-style {
+  .kogsync-scrim-enter {
+    opacity: 0;
+  }
+}
+
+.kogsync-tab-enter {
+  animation: kogsync-tab-materialize 580ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.kogsync-aside-right-enter {
+  animation: kogsync-aside-right-in 550ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.kogsync-popover-enter {
+  animation: kogsync-popover-in 280ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.kogsync-bar-up-enter {
+  animation: kogsync-bar-up-in 340ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+/* Diverse GPU-composited chart & widget entrance physics */
+.kogsync-chart-kpi {
+  transition: opacity 380ms cubic-bezier(0.16, 1, 0.3, 1), transform 420ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+@starting-style {
+  .kogsync-chart-kpi {
+    opacity: 0;
+    transform: translateY(10px) scale(0.96);
+  }
+}
+
+.kogsync-chart-wipe-x {
+  transition: clip-path 560ms cubic-bezier(0.16, 1, 0.3, 1), opacity 320ms cubic-bezier(0.16, 1, 0.3, 1);
+  clip-path: inset(0 0 0 0);
+}
+
+@starting-style {
+  .kogsync-chart-wipe-x {
+    opacity: 0;
+    clip-path: inset(0 100% 0 0);
+  }
+}
+
+.kogsync-chart-grow-y {
+  transform-origin: bottom center;
+  transition: transform 480ms cubic-bezier(0.16, 1, 0.3, 1), opacity 320ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+@starting-style {
+  .kogsync-chart-grow-y {
+    opacity: 0;
+    transform: scaleY(0.15);
+  }
+}
+
+.kogsync-chart-unfold {
+  transform-origin: center;
+  transition: transform 520ms cubic-bezier(0.16, 1, 0.3, 1), opacity 340ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+@starting-style {
+  .kogsync-chart-unfold {
+    opacity: 0;
+    transform: scale(0.86) rotate(-14deg);
+  }
+}
+
+.kogsync-chart-bloom {
+  transform-origin: center;
+  transition: transform 460ms cubic-bezier(0.16, 1, 0.3, 1), opacity 320ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+@starting-style {
+  .kogsync-chart-bloom {
+    opacity: 0;
+    transform: scale(0.86);
+  }
+}
+
+.kogsync-chart-cascade {
+  transition: transform 440ms cubic-bezier(0.16, 1, 0.3, 1), opacity 320ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+@starting-style {
+  .kogsync-chart-cascade {
+    opacity: 0;
+    transform: translateX(-10px) scale(0.97);
+  }
+}
+
+@keyframes kogsync-shimmer-sweep {
+  0% {
+    background-position: 200% 0;
+  }
+  100% {
+    background-position: -200% 0;
+  }
+}
+
+@keyframes kogsync-indeterminate-slide {
+  0% {
+    transform: translateX(-110%);
+  }
+  100% {
+    transform: translateX(320%);
+  }
+}
+
+.kogsync-text-shimmer {
+  background: linear-gradient(
+    90deg,
+    var(--text-muted) 0%,
+    var(--text-muted) 35%,
+    var(--text-primary) 50%,
+    var(--text-muted) 65%,
+    var(--text-muted) 100%
+  );
+  background-size: 200% 100%;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  animation: kogsync-shimmer-sweep 2.2s linear infinite;
+}
+
+@keyframes kogsync-skeleton-pass {
+  0% {
+    transform: translateX(-100%);
+  }
+  100% {
+    transform: translateX(100%);
+  }
+}
+
+.kogsync-skeleton-shimmer {
+  position: relative;
+  overflow: hidden;
+}
+
+.kogsync-skeleton-shimmer::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    rgba(255, 255, 255, 0.65) 50%,
+    transparent 100%
+  );
+  transform: translateX(-100%);
+  animation: kogsync-skeleton-pass 1.55s linear infinite;
+}
+
+.dark .kogsync-skeleton-shimmer::after {
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    rgba(255, 255, 255, 0.16) 50%,
+    transparent 100%
+  );
+}
+
+.kogsync-indeterminate-bar {
+  animation: kogsync-indeterminate-slide 1.75s cubic-bezier(0.16, 1, 0.3, 1) infinite;
+}
+
+html[data-reduce-motion="true"] .kogsync-drawer-enter,
+html[data-reduce-motion="true"] .kogsync-scrim-enter,
+html[data-reduce-motion="true"] .kogsync-tab-enter,
+html[data-reduce-motion="true"] .kogsync-aside-right-enter,
+html[data-reduce-motion="true"] .kogsync-popover-enter,
+html[data-reduce-motion="true"] .kogsync-bar-up-enter {
+  animation: none !important;
+  transition: opacity 160ms ease;
+  transform: none !important;
+}
+
+html[data-reduce-motion="true"] .kogsync-smooth-scroll {
+  scroll-behavior: auto;
 }
 
 @media (prefers-reduced-motion: reduce) {
   .animate-kogsync-enter,
   .animate-kogsync-folder-open {
     animation: none !important;
+  }
+
+  .kogsync-text-shimmer {
+    animation: none;
+    background: none;
+    color: var(--text-muted);
+  }
+
+  .kogsync-skeleton-shimmer::after,
+  .kogsync-indeterminate-bar {
+    animation: none;
+  }
+
+  .kogsync-smooth-scroll {
+    scroll-behavior: auto;
+  }
+
+  .kogsync-drawer-enter,
+  .kogsync-scrim-enter,
+  .kogsync-tab-enter,
+  .kogsync-aside-right-enter,
+  .kogsync-popover-enter,
+  .kogsync-bar-up-enter {
+    animation: none !important;
+    transition: opacity 150ms ease;
+    transform: none !important;
+    filter: none !important;
+  }
+
+  .kogsync-chart-kpi,
+  .kogsync-chart-wipe-x,
+  .kogsync-chart-grow-y,
+  .kogsync-chart-unfold,
+  .kogsync-chart-bloom,
+  .kogsync-chart-cascade {
+    transition: opacity 150ms ease;
+    transform: none !important;
+    clip-path: none !important;
   }
 }
 

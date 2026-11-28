@@ -3,6 +3,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ArrowRight,
+  Calendar as CalendarIcon,
   Check,
   ChevronDown,
   ChevronRight,
@@ -13,6 +14,7 @@ import {
   History,
   Layers,
   Loader2,
+  Mail,
   Mic,
   PanelLeftClose,
   PanelLeftOpen,
@@ -31,10 +33,18 @@ import {
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { HoldButton } from "@/components/ui/hold-button";
+import {
+  FastSpinner,
+  IndeterminateBar,
+  TextShimmer,
+} from "@/components/motion";
 import type { DashboardViewId } from "./types";
 import type { Workspace } from "@/types/database";
 import { INITIAL_KNOWLEDGE_PAGES } from "./knowledge/knowledgeData";
 import type { AiFundingMode, AiModelInfo, AiProviderId, AiUsage } from "@/lib/ai/types";
+import type { UnifiedCalendarItem } from "@/lib/calendar/types";
+import type { EmailMessageDetail, EmailThreadSummary } from "@/lib/emails/types";
+import { AskActionBar } from "./AskActionBar";
 
 interface AskHomeViewProps {
   workspace: Workspace | null;
@@ -253,17 +263,85 @@ function AgentOrb({ gradient, size = "sm" }: { gradient: string; size?: "xs" | "
 interface ContextPickerMenuProps {
   useEverything: boolean;
   selectedContextIds: string[];
+  workspacePages: ContextItem[];
   onSelectEverything: () => void;
   onToggleContextId: (id: string) => void;
+  onToggleLiveContextItem: (item: ContextItem) => void;
+  onUpdateAttachedContent: (id: string, content: string) => void;
 }
 
 const ContextPickerMenu = React.memo(function ContextPickerMenu({
   useEverything,
   selectedContextIds,
+  workspacePages,
   onSelectEverything,
   onToggleContextId,
+  onToggleLiveContextItem,
+  onUpdateAttachedContent,
 }: ContextPickerMenuProps) {
   const [contextQuery, setContextQuery] = useState("");
+  const [activeTab, setActiveTab] = useState<"workspace" | "calendar" | "emails">("workspace");
+
+  const [calendarItems, setCalendarItems] = useState<UnifiedCalendarItem[]>([]);
+  const [calendarLoading, setCalendarLoading] = useState(false);
+  const [calendarLoaded, setCalendarLoaded] = useState(false);
+
+  const [emailThreads, setEmailThreads] = useState<EmailThreadSummary[]>([]);
+  const [emailsLoading, setEmailsLoading] = useState(false);
+  const [debouncedEmailQuery, setDebouncedEmailQuery] = useState("");
+
+  useEffect(() => {
+    if (activeTab !== "emails") return;
+    const t = setTimeout(() => {
+      setDebouncedEmailQuery(contextQuery.trim());
+    }, 350);
+    return () => clearTimeout(t);
+  }, [activeTab, contextQuery]);
+
+  useEffect(() => {
+    if (activeTab !== "calendar" || calendarLoaded) return;
+    const controller = new AbortController();
+    setCalendarLoading(true);
+    const start = new Date(Date.now() - 2 * 24 * 60 * 60 * 1000).toISOString();
+    const end = new Date(Date.now() + 14 * 24 * 60 * 60 * 1000).toISOString();
+    void fetch(`/api/calendar?start=${encodeURIComponent(start)}&end=${encodeURIComponent(end)}`, {
+      cache: "no-store",
+      signal: controller.signal,
+    })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data: { items?: UnifiedCalendarItem[] } | null) => {
+        if (data?.items) setCalendarItems(data.items);
+        setCalendarLoaded(true);
+      })
+      .catch(() => {})
+      .finally(() => {
+        if (!controller.signal.aborted) setCalendarLoading(false);
+      });
+    return () => controller.abort();
+  }, [activeTab, calendarLoaded]);
+
+  useEffect(() => {
+    if (activeTab !== "emails") return;
+    const controller = new AbortController();
+    setEmailsLoading(true);
+    const params = new URLSearchParams({ folder: "inbox" });
+    if (debouncedEmailQuery) {
+      params.set("q", debouncedEmailQuery);
+    }
+    void fetch(`/api/emails?${params.toString()}`, {
+      cache: "no-store",
+      signal: controller.signal,
+    })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data: { items?: EmailThreadSummary[] } | null) => {
+        if (data?.items) setEmailThreads(data.items);
+      })
+      .catch(() => {})
+      .finally(() => {
+        if (!controller.signal.aborted) setEmailsLoading(false);
+      });
+    return () => controller.abort();
+  }, [activeTab, debouncedEmailQuery]);
 
   const filteredZones = useMemo(() => {
     const q = contextQuery.trim().toLowerCase();
@@ -275,137 +353,368 @@ const ContextPickerMenu = React.memo(function ContextPickerMenu({
 
   const filteredPages = useMemo(() => {
     const q = contextQuery.trim().toLowerCase();
-    if (!q) return WORKSPACE_PAGES;
-    return WORKSPACE_PAGES.filter(
+    if (!q) return workspacePages;
+    return workspacePages.filter(
       (p) => p.label.toLowerCase().includes(q) || p.detail?.toLowerCase().includes(q)
     );
-  }, [contextQuery]);
+  }, [contextQuery, workspacePages]);
+
+  const filteredCalendar = useMemo(() => {
+    const q = contextQuery.trim().toLowerCase();
+    if (!q) return calendarItems;
+    return calendarItems.filter(
+      (ev) =>
+        ev.title.toLowerCase().includes(q) ||
+        ev.providerName.toLowerCase().includes(q) ||
+        (ev.organizer ?? "").toLowerCase().includes(q)
+    );
+  }, [contextQuery, calendarItems]);
+
+  const filteredEmails = useMemo(() => {
+    const q = contextQuery.trim().toLowerCase();
+    if (!q) return emailThreads;
+    return emailThreads.filter(
+      (em) =>
+        em.subject.toLowerCase().includes(q) ||
+        em.fromName.toLowerCase().includes(q) ||
+        em.snippet.toLowerCase().includes(q)
+    );
+  }, [contextQuery, emailThreads]);
 
   const selectedSet = useMemo(() => new Set(selectedContextIds), [selectedContextIds]);
 
+  const handleToggleCalendarEvent = (ev: UnifiedCalendarItem) => {
+    const id = `calendar-${ev.source}-${ev.id}`;
+    const timeDesc = ev.allDay
+      ? `${new Date(ev.startAt).toLocaleDateString()} (All day)`
+      : `${new Date(ev.startAt).toLocaleString()}${
+          ev.endAt ? ` to ${new Date(ev.endAt).toLocaleTimeString()}` : ""
+        }`;
+    const content = [
+      `Event: ${ev.title}`,
+      `Provider: ${ev.providerName} (${ev.kind})`,
+      `Time: ${timeDesc}`,
+      ev.organizer ? `Organizer / Assignee: ${ev.organizer}` : null,
+      ev.location ? `Location: ${ev.location}` : null,
+      ev.meetingUrl ? `Meeting Link: ${ev.meetingUrl}` : null,
+      ev.description ? `\nDetails / Agenda:\n${ev.description.slice(0, 4000)}` : null,
+    ]
+      .filter(Boolean)
+      .join("\n");
+
+    onToggleLiveContextItem({
+      id,
+      label: ev.title,
+      kind: "file",
+      detail: `${ev.providerName} · ${ev.kind}`,
+      content,
+    });
+  };
+
+  const handleToggleEmailThread = (em: EmailThreadSummary) => {
+    const id = `email-${em.provider}-${em.id}`;
+    const alreadySelected = !useEverything && selectedSet.has(id);
+    onToggleLiveContextItem({
+      id,
+      label: em.subject,
+      kind: "file",
+      detail: `${em.provider} · ${em.fromName}`,
+      content: `Subject: ${em.subject}\nFrom: ${em.fromName}\nSnippet: ${em.snippet}`,
+    });
+
+    if (!alreadySelected) {
+      void fetch(`/api/emails/${em.provider}/${encodeURIComponent(em.id)}`, {
+        cache: "no-store",
+      })
+        .then((r) => (r.ok ? r.json() : null))
+        .then((data: { messages?: EmailMessageDetail[] } | null) => {
+          if (!data?.messages?.length) return;
+          const transcript = data.messages
+            .map(
+              (m) =>
+                `From: ${m.fromName}${m.fromEmail ? ` <${m.fromEmail}>` : ""}\nDate: ${m.sentAt || ""}\n\n${m.bodyText.slice(0, 1500)}`
+            )
+            .join("\n\n---\n\n")
+            .slice(0, 8000);
+          onUpdateAttachedContent(id, `Subject: ${em.subject}\n\n${transcript}`);
+        })
+        .catch(() => {});
+    }
+  };
+
   return (
-    <div className="glass-popover absolute bottom-9 left-0 z-30 w-80 rounded-xl border border-border-strong shadow-2xl overflow-hidden">
-      <div className="border-b border-border-subtle p-2">
+    <div className="glass-popover absolute bottom-9 left-0 z-30 w-88 rounded-xl border border-border-strong shadow-2xl overflow-hidden">
+      <div className="border-b border-border-subtle p-2 space-y-2">
+        <div className="grid grid-cols-3 gap-1 rounded-lg border border-border-subtle bg-canvas/60 p-1">
+          {(
+            [
+              { id: "workspace", label: "Pages & Zones" },
+              { id: "calendar", label: "Calendar" },
+              { id: "emails", label: "Emails" },
+            ] as const
+          ).map((tab) => {
+            const isActive = activeTab === tab.id;
+            return (
+              <button
+                key={tab.id}
+                type="button"
+                aria-pressed={isActive}
+                onClick={() => {
+                  setActiveTab(tab.id);
+                  setContextQuery("");
+                }}
+                className={`rounded-md px-2 py-1 text-[11px] cursor-pointer ${
+                  isActive
+                    ? "border border-emerald-500/40 bg-emerald-500/15 font-semibold text-emerald-700 dark:text-emerald-300 shadow-sm"
+                    : "border border-transparent font-medium text-fg-muted hover:bg-elevated/50 hover:text-fg-default"
+                }`}
+              >
+                {tab.label}
+              </button>
+            );
+          })}
+        </div>
         <div className="relative">
           <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-fg-subtle" />
           <input
             type="text"
             value={contextQuery}
             onChange={(e) => setContextQuery(e.target.value)}
-            aria-label="Filter zones, pages, or files"
-            placeholder="Filter zones, pages, or files..."
+            aria-label="Filter context"
+            placeholder={
+              activeTab === "calendar"
+                ? "Filter meetings & events..."
+                : activeTab === "emails"
+                  ? "Filter email threads..."
+                  : "Filter zones, pages, or files..."
+            }
             className="w-full rounded-md border border-border-subtle bg-elevated/60 pl-8 pr-2.5 py-1.5 text-xs text-fg-default placeholder:text-fg-subtle focus:border-border-strong focus:outline-none"
           />
         </div>
       </div>
 
       <div className="max-h-72 overflow-y-auto divide-y divide-border-subtle [contain:content]">
-        <div className="p-1">
-          <button
-            type="button"
-            onClick={onSelectEverything}
-            className={`group flex w-full items-center gap-2.5 rounded-md px-2 py-1.5 text-left text-xs cursor-pointer focus:outline-none focus-visible:bg-elevated ${
-              useEverything
-                ? "bg-elevated text-fg-default"
-                : "text-fg-muted hover:bg-elevated/70 hover:text-fg-default"
-            }`}
-          >
-            <span
-              className={`flex h-3.5 w-3.5 shrink-0 items-center justify-center rounded-[3px] border ${
-                useEverything
-                  ? "border-emerald-500 bg-emerald-500 text-[#060608]"
-                  : "border-border-strong bg-transparent group-hover:border-fg-muted"
-              }`}
-            >
-              {useEverything && <Check className="h-2.5 w-2.5" strokeWidth={3} />}
-            </span>
-            <Globe className="h-3.5 w-3.5 shrink-0 text-emerald-600 dark:text-emerald-400" />
-            <span className="flex-1 min-w-0 truncate">
-              <span className="font-medium text-fg-default">All</span>
-              <span className="ml-1.5 text-[11px] text-fg-subtle">
-                All workspace zones &amp; files
-              </span>
-            </span>
-          </button>
-        </div>
+        {activeTab === "workspace" && (
+          <>
+            <div className="p-1">
+              <button
+                type="button"
+                onClick={onSelectEverything}
+                className={`group flex w-full items-center gap-2.5 rounded-md px-2 py-1.5 text-left text-xs cursor-pointer focus:outline-none focus-visible:bg-elevated ${
+                  useEverything
+                    ? "bg-elevated text-fg-default"
+                    : "text-fg-muted hover:bg-elevated/70 hover:text-fg-default"
+                }`}
+              >
+                <span
+                  className={`flex h-3.5 w-3.5 shrink-0 items-center justify-center rounded-[3px] border ${
+                    useEverything
+                      ? "border-emerald-500 bg-emerald-500 text-[#060608]"
+                      : "border-border-strong bg-transparent group-hover:border-fg-muted"
+                  }`}
+                >
+                  {useEverything && <Check className="h-2.5 w-2.5" strokeWidth={3} />}
+                </span>
+                <Globe className="h-3.5 w-3.5 shrink-0 text-emerald-600 dark:text-emerald-400" />
+                <span className="flex-1 min-w-0 truncate">
+                  <span className="font-medium text-fg-default">All</span>
+                  <span className="ml-1.5 text-[11px] text-fg-subtle">
+                    All workspace zones &amp; files
+                  </span>
+                </span>
+              </button>
+            </div>
 
-        {filteredZones.length > 0 && (
-          <div className="p-1">
-            <div className="px-2 py-1 text-[11px] font-medium text-fg-subtle">Zones</div>
-            <div className="space-y-0.5">
-              {filteredZones.map((zone) => {
-                const checked = !useEverything && selectedSet.has(zone.id);
-                return (
-                  <button
-                    key={zone.id}
-                    type="button"
-                    onClick={() => onToggleContextId(zone.id)}
-                    className={`group flex w-full items-center justify-between gap-2 rounded-md px-2 py-1.5 text-left text-xs cursor-pointer focus:outline-none focus-visible:bg-elevated ${
-                      checked
-                        ? "bg-elevated text-fg-default"
-                        : "text-fg-muted hover:bg-elevated/70 hover:text-fg-default"
-                    }`}
-                  >
-                    <span className="flex items-center gap-2.5 min-w-0">
-                      <span
-                        className={`flex h-3.5 w-3.5 shrink-0 items-center justify-center rounded-[3px] border ${
+            {filteredZones.length > 0 && (
+              <div className="p-1">
+                <div className="px-2 py-1 text-[11px] font-medium text-fg-subtle">Zones</div>
+                <div className="space-y-0.5">
+                  {filteredZones.map((zone) => {
+                    const checked = !useEverything && selectedSet.has(zone.id);
+                    return (
+                      <button
+                        key={zone.id}
+                        type="button"
+                        onClick={() => onToggleContextId(zone.id)}
+                        className={`group flex w-full items-center justify-between gap-2 rounded-md px-2 py-1.5 text-left text-xs cursor-pointer focus:outline-none focus-visible:bg-elevated ${
                           checked
-                            ? "border-emerald-500 bg-emerald-500 text-[#060608]"
-                            : "border-border-strong bg-transparent group-hover:border-fg-muted"
+                            ? "bg-elevated text-fg-default"
+                            : "text-fg-muted hover:bg-elevated/70 hover:text-fg-default"
                         }`}
                       >
-                        {checked && <Check className="h-2.5 w-2.5" strokeWidth={3} />}
-                      </span>
-                      <FolderKanban className="h-3.5 w-3.5 shrink-0 text-fg-subtle" />
-                      <span className="truncate">{zone.label}</span>
-                    </span>
-                    <span className="text-[11px] text-fg-subtle shrink-0">{zone.detail}</span>
-                  </button>
-                );
-              })}
+                        <span className="flex items-center gap-2.5 min-w-0">
+                          <span
+                            className={`flex h-3.5 w-3.5 shrink-0 items-center justify-center rounded-[3px] border ${
+                              checked
+                                ? "border-emerald-500 bg-emerald-500 text-[#060608]"
+                                : "border-border-strong bg-transparent group-hover:border-fg-muted"
+                            }`}
+                          >
+                            {checked && <Check className="h-2.5 w-2.5" strokeWidth={3} />}
+                          </span>
+                          <FolderKanban className="h-3.5 w-3.5 shrink-0 text-fg-subtle" />
+                          <span className="truncate">{zone.label}</span>
+                        </span>
+                        <span className="text-[11px] text-fg-subtle shrink-0">{zone.detail}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+
+            {filteredPages.length > 0 && (
+              <div className="p-1">
+                <div className="px-2 py-1 text-[11px] font-medium text-fg-subtle">
+                  Pages &amp; Files
+                </div>
+                <div className="space-y-0.5">
+                  {filteredPages.map((page) => {
+                    const checked = !useEverything && selectedSet.has(page.id);
+                    return (
+                      <button
+                        key={page.id}
+                        type="button"
+                        onClick={() => onToggleContextId(page.id)}
+                        className={`group flex w-full items-center justify-between gap-2 rounded-md px-2 py-1.5 text-left text-xs cursor-pointer focus:outline-none focus-visible:bg-elevated ${
+                          checked
+                            ? "bg-elevated text-fg-default"
+                            : "text-fg-muted hover:bg-elevated/70 hover:text-fg-default"
+                        }`}
+                      >
+                        <span className="flex items-center gap-2.5 min-w-0">
+                          <span
+                            className={`flex h-3.5 w-3.5 shrink-0 items-center justify-center rounded-[3px] border ${
+                              checked
+                                ? "border-emerald-500 bg-emerald-500 text-[#060608]"
+                                : "border-border-strong bg-transparent group-hover:border-fg-muted"
+                            }`}
+                          >
+                            {checked && <Check className="h-2.5 w-2.5" strokeWidth={3} />}
+                          </span>
+                          <FileText className="h-3.5 w-3.5 shrink-0 text-fg-subtle" />
+                          <span className="truncate">{page.label}</span>
+                        </span>
+                        <span className="text-[11px] text-fg-subtle capitalize shrink-0">
+                          {page.detail}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+          </>
+        )}
+
+        {activeTab === "calendar" && (
+          <div className="p-1">
+            <div className="px-2 py-1 text-[11px] font-medium text-fg-subtle">
+              Select events (private unless checked)
             </div>
+            {calendarLoading ? (
+              <div className="flex items-center justify-center py-6 text-xs text-fg-subtle gap-2">
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                <span>Loading calendar...</span>
+              </div>
+            ) : filteredCalendar.length === 0 ? (
+              <div className="px-3 py-6 text-center text-xs text-fg-subtle">
+                No upcoming calendar events found.
+              </div>
+            ) : (
+              <div className="space-y-0.5">
+                {filteredCalendar.slice(0, 30).map((ev) => {
+                  const id = `calendar-${ev.source}-${ev.id}`;
+                  const checked = !useEverything && selectedSet.has(id);
+                  return (
+                    <button
+                      key={id}
+                      type="button"
+                      onClick={() => handleToggleCalendarEvent(ev)}
+                      className={`group flex w-full items-center justify-between gap-2 rounded-md px-2 py-1.5 text-left text-xs cursor-pointer focus:outline-none focus-visible:bg-elevated ${
+                        checked
+                          ? "bg-elevated text-fg-default"
+                          : "text-fg-muted hover:bg-elevated/70 hover:text-fg-default"
+                      }`}
+                    >
+                      <span className="flex items-center gap-2.5 min-w-0">
+                        <span
+                          className={`flex h-3.5 w-3.5 shrink-0 items-center justify-center rounded-[3px] border ${
+                            checked
+                              ? "border-emerald-500 bg-emerald-500 text-[#060608]"
+                              : "border-border-strong bg-transparent group-hover:border-fg-muted"
+                          }`}
+                        >
+                          {checked && <Check className="h-2.5 w-2.5" strokeWidth={3} />}
+                        </span>
+                        <CalendarIcon className="h-3.5 w-3.5 shrink-0 text-sky-500" />
+                        <span className="truncate">{ev.title}</span>
+                      </span>
+                      <span className="text-[10px] text-fg-subtle shrink-0">
+                        {new Date(ev.startAt).toLocaleDateString(undefined, {
+                          month: "short",
+                          day: "numeric",
+                        })}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            )}
           </div>
         )}
 
-        {filteredPages.length > 0 && (
+        {activeTab === "emails" && (
           <div className="p-1">
             <div className="px-2 py-1 text-[11px] font-medium text-fg-subtle">
-              Pages &amp; Files
+              Select email threads (private unless checked)
             </div>
-            <div className="space-y-0.5">
-              {filteredPages.map((page) => {
-                const checked = !useEverything && selectedSet.has(page.id);
-                return (
-                  <button
-                    key={page.id}
-                    type="button"
-                    onClick={() => onToggleContextId(page.id)}
-                    className={`group flex w-full items-center justify-between gap-2 rounded-md px-2 py-1.5 text-left text-xs cursor-pointer focus:outline-none focus-visible:bg-elevated ${
-                      checked
-                        ? "bg-elevated text-fg-default"
-                        : "text-fg-muted hover:bg-elevated/70 hover:text-fg-default"
-                    }`}
-                  >
-                    <span className="flex items-center gap-2.5 min-w-0">
-                      <span
-                        className={`flex h-3.5 w-3.5 shrink-0 items-center justify-center rounded-[3px] border ${
-                          checked
-                            ? "border-emerald-500 bg-emerald-500 text-[#060608]"
-                            : "border-border-strong bg-transparent group-hover:border-fg-muted"
-                        }`}
-                      >
-                        {checked && <Check className="h-2.5 w-2.5" strokeWidth={3} />}
+            {emailsLoading ? (
+              <div className="flex items-center justify-center py-6 text-xs text-fg-subtle gap-2">
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                <span>Loading inbox...</span>
+              </div>
+            ) : filteredEmails.length === 0 ? (
+              <div className="px-3 py-6 text-center text-xs text-fg-subtle">
+                No connected inbox threads found.
+              </div>
+            ) : (
+              <div className="space-y-0.5">
+                {filteredEmails.slice(0, 30).map((em) => {
+                  const id = `email-${em.provider}-${em.id}`;
+                  const checked = !useEverything && selectedSet.has(id);
+                  return (
+                    <button
+                      key={id}
+                      type="button"
+                      onClick={() => handleToggleEmailThread(em)}
+                      className={`group flex w-full items-center justify-between gap-2 rounded-md px-2 py-1.5 text-left text-xs cursor-pointer focus:outline-none focus-visible:bg-elevated ${
+                        checked
+                          ? "bg-elevated text-fg-default"
+                          : "text-fg-muted hover:bg-elevated/70 hover:text-fg-default"
+                      }`}
+                    >
+                      <span className="flex items-center gap-2.5 min-w-0">
+                        <span
+                          className={`flex h-3.5 w-3.5 shrink-0 items-center justify-center rounded-[3px] border ${
+                            checked
+                              ? "border-emerald-500 bg-emerald-500 text-[#060608]"
+                              : "border-border-strong bg-transparent group-hover:border-fg-muted"
+                          }`}
+                        >
+                          {checked && <Check className="h-2.5 w-2.5" strokeWidth={3} />}
+                        </span>
+                        <Mail className="h-3.5 w-3.5 shrink-0 text-blue-500" />
+                        <span className="truncate">{em.subject}</span>
                       </span>
-                      <FileText className="h-3.5 w-3.5 shrink-0 text-fg-subtle" />
-                      <span className="truncate">{page.label}</span>
-                    </span>
-                    <span className="text-[11px] text-fg-subtle capitalize shrink-0">
-                      {page.detail}
-                    </span>
-                  </button>
-                );
-              })}
-            </div>
+                      <span className="text-[10px] text-fg-subtle max-w-[80px] truncate shrink-0">
+                        {em.fromName}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            )}
           </div>
         )}
       </div>
@@ -447,11 +756,14 @@ export function AskHomeView({
   const [prompt, setPrompt] = useState("");
   const [messages, setMessages] = useState<ChatMessage[]>([]);
 
-  // Consume one-shot email context handoff from /emails "Ask AI"
+  // Consume one-shot context handoff from /emails or /calendar "Ask AI"
   useEffect(() => {
     try {
-      const raw = window.sessionStorage.getItem("kogsync_ask_email_context");
+      const raw =
+        window.sessionStorage.getItem("kogsync_ask_context_handoff") ||
+        window.sessionStorage.getItem("kogsync_ask_email_context");
       if (!raw) return;
+      window.sessionStorage.removeItem("kogsync_ask_context_handoff");
       window.sessionStorage.removeItem("kogsync_ask_email_context");
       const parsed = JSON.parse(raw) as {
         id?: string;
@@ -459,9 +771,17 @@ export function AskHomeView({
         detail?: string;
         content?: string;
         prompt?: string;
+        strictContext?: boolean;
+        createdAt?: number;
       };
+      if (
+        typeof parsed?.createdAt === "number" &&
+        Date.now() - parsed.createdAt > 60_000
+      ) {
+        return;
+      }
       if (parsed?.id && parsed?.label && parsed?.content) {
-        const emailItem: ContextItem = {
+        const item: ContextItem = {
           id: parsed.id,
           label: parsed.label,
           kind: "file",
@@ -469,11 +789,15 @@ export function AskHomeView({
           content: parsed.content,
         };
         setAttachedFiles((prev) =>
-          prev.some((f) => f.id === emailItem.id) ? prev : [...prev, emailItem]
+          prev.some((f) => f.id === item.id) ? prev : [...prev, item]
         );
         setSelectedContextIds((prev) =>
-          prev.includes(emailItem.id) ? prev : [...prev, emailItem.id]
+          prev.includes(item.id) ? prev : [...prev, item.id]
         );
+        // Enforce strict selective context: focus the prompt exclusively on the handed-off item
+        if (parsed.strictContext !== false) {
+          setUseEverything(false);
+        }
       }
       if (typeof parsed?.prompt === "string" && parsed.prompt.trim()) {
         setPrompt(parsed.prompt);
@@ -668,28 +992,72 @@ export function AskHomeView({
     safeSetStorage("kogsync_ai_funding_mode", fundingMode);
   }, [fundingMode, fundingModeHydrated]);
 
+  const threadsAbortRef = useRef<AbortController | null>(null);
+
   const loadThreads = useCallback(async () => {
+    threadsAbortRef.current?.abort();
+    const controller = new AbortController();
+    threadsAbortRef.current = controller;
+
     setLoadingThreads(true);
     try {
-      const res = await fetch("/api/ai/threads", { cache: "no-store" });
+      const res = await fetch("/api/ai/threads", {
+        cache: "no-store",
+        signal: controller.signal,
+      });
       if (!res.ok) return;
       const data = (await res.json()) as { threads?: ApiThreadRecord[] };
       const mapped = (data.threads ?? []).map(mapApiThread);
       setHistoryThreads(mapped);
-    } catch {
+    } catch (err) {
+      if (err instanceof DOMException && err.name === "AbortError") return;
       // Keep UI usable even if network fails transiently
     } finally {
-      setLoadingThreads(false);
+      if (threadsAbortRef.current === controller) {
+        setLoadingThreads(false);
+      }
     }
   }, []);
 
   useEffect(() => {
-    loadThreads();
+    void loadThreads();
+    return () => {
+      threadsAbortRef.current?.abort();
+    };
   }, [loadThreads]);
 
+  const [livePages, setLivePages] = useState<ContextItem[]>(WORKSPACE_PAGES);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    void fetch("/api/knowledge", { cache: "no-store", signal: controller.signal })
+      .then((r) => (r.ok ? r.json() : null))
+      .then(
+        (
+          data: {
+            pages?: Array<{ id: string; title: string; folder_id?: string | null }>;
+            folders?: Array<{ id: string; name: string }>;
+          } | null
+        ) => {
+          if (!data?.pages?.length) return;
+          const folderNames = new Map((data.folders ?? []).map((f) => [f.id, f.name]));
+          setLivePages(
+            data.pages.slice(0, 40).map((p) => ({
+              id: `page:${p.id}`,
+              label: p.title,
+              kind: "page" as const,
+              detail: (p.folder_id ? folderNames.get(p.folder_id) : null) || "Knowledge",
+            }))
+          );
+        }
+      )
+      .catch(() => {});
+    return () => controller.abort();
+  }, []);
+
   const allKnownItems = useMemo(
-    () => [...SAAS_ZONES, ...WORKSPACE_PAGES, ...attachedFiles],
-    [attachedFiles]
+    () => [...SAAS_ZONES, ...livePages, ...attachedFiles],
+    [livePages, attachedFiles]
   );
 
   const selectedContextItems = useMemo(
@@ -765,6 +1133,39 @@ export function AskHomeView({
   const selectEverything = useCallback(() => {
     setUseEverything(true);
     setSelectedContextIds([]);
+  }, []);
+
+  const toggleLiveContextItem = useCallback(
+    (item: ContextItem) => {
+      const isSelected = !useEverything && selectedContextIds.includes(item.id);
+      if (isSelected) {
+        setAttachedFiles((prev) => prev.filter((f) => f.id !== item.id));
+        const next = selectedContextIds.filter((x) => x !== item.id);
+        setSelectedContextIds(next);
+        if (next.length === 0) {
+          setUseEverything(true);
+        }
+      } else {
+        setAttachedFiles((prev) =>
+          prev.some((f) => f.id === item.id) ? prev : [...prev, item]
+        );
+        if (useEverything) {
+          setUseEverything(false);
+          setSelectedContextIds([item.id]);
+        } else {
+          setSelectedContextIds((prev) =>
+            prev.includes(item.id) ? prev : [...prev, item.id]
+          );
+        }
+      }
+    },
+    [useEverything, selectedContextIds]
+  );
+
+  const updateAttachedFileContent = useCallback((id: string, content: string) => {
+    setAttachedFiles((prev) =>
+      prev.map((f) => (f.id === id ? { ...f, content } : f))
+    );
   }, []);
 
   const handleFilesAdded = async (files: FileList | null) => {
@@ -1137,7 +1538,7 @@ export function AskHomeView({
 
       {/* Collapsible History Rail */}
       {historyOpen && (
-        <aside className="hidden md:flex w-68 shrink-0 flex-col border-r border-border-subtle bg-sidebar">
+        <aside className="kogsync-drawer-enter hidden md:flex w-68 shrink-0 flex-col border-r border-border-subtle bg-sidebar">
           <div className="flex h-10 shrink-0 items-center justify-between gap-2 border-b border-border-subtle px-3.5">
             <div className="flex items-center gap-2 text-xs font-medium text-fg-default">
               <History className="h-3.5 w-3.5 text-fg-muted" />
@@ -1179,11 +1580,11 @@ export function AskHomeView({
             </div>
           </div>
 
-          <div className="flex-1 overflow-y-auto px-2 py-3 space-y-4 [contain:content]">
+          <div className="kogsync-smooth-scroll flex-1 overflow-y-auto px-2 py-3 space-y-4 [contain:content]">
             {loadingThreads && (
               <div className="flex items-center justify-center py-6 text-xs text-fg-subtle gap-2">
-                <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                <span>Loading history...</span>
+                <FastSpinner />
+                <TextShimmer>Loading history...</TextShimmer>
               </div>
             )}
 
@@ -1316,8 +1717,12 @@ export function AskHomeView({
           {/* Active Conversation Thread */}
           {messages.length > 0 && (
             <div className="space-y-3 mb-6">
-              {messages.map((msg) => {
+              {messages.map((msg, idx) => {
                 const msgAgent = getSubAgent(msg.agentId);
+                const prevUserPrompt =
+                  msg.role === "assistant" && idx > 0 && messages[idx - 1]?.role === "user"
+                    ? messages[idx - 1].content
+                    : undefined;
 
                 return msg.role === "user" ? (
                   <div key={msg.id} className="flex justify-end">
@@ -1366,6 +1771,11 @@ export function AskHomeView({
                       </button>
                     </div>
                     <p className="whitespace-pre-line leading-relaxed text-fg-muted">{msg.content}</p>
+                    <AskActionBar
+                      content={msg.content}
+                      userPrompt={prevUserPrompt}
+                      onSelectView={onSelectView}
+                    />
                     {msg.sources && msg.sources.length > 0 && (
                       <div className="mt-3 flex flex-wrap items-center gap-1.5 pt-2.5 border-t border-border-subtle">
                         <span className="text-[10px] font-medium uppercase tracking-wider text-fg-subtle mr-1">
@@ -1412,12 +1822,13 @@ export function AskHomeView({
               )}
 
               {sending && !streamingContent && (
-                <div className="surface-card flex items-center gap-2 rounded-2xl border border-border-subtle px-4 py-3 text-xs text-fg-muted">
-                  <Loader2 className="h-3.5 w-3.5 animate-spin text-emerald-400" />
-                  <span>
+                <div className="surface-card relative overflow-hidden flex items-center gap-2.5 rounded-2xl border border-border-subtle px-4 py-3 text-xs text-fg-muted">
+                  <IndeterminateBar className="absolute inset-x-0 top-0" />
+                  <FastSpinner />
+                  <TextShimmer>
                     {activeAgent.name} is querying {workspaceName}
                     {selectedModelId ? ` via ${selectedModelId}` : ""}...
-                  </span>
+                  </TextShimmer>
                 </div>
               )}
             </div>
@@ -1439,7 +1850,11 @@ export function AskHomeView({
                     key={item.id}
                     className="inline-flex items-center gap-1 rounded-md border border-border-subtle bg-elevated/60 px-2 py-0.5 text-[11px] font-medium text-fg-default"
                   >
-                    {item.kind === "zone" ? (
+                    {item.id.startsWith("calendar-") ? (
+                      <CalendarIcon className="h-3 w-3 text-sky-500" />
+                    ) : item.id.startsWith("email-") ? (
+                      <Mail className="h-3 w-3 text-blue-500" />
+                    ) : item.kind === "zone" ? (
                       <FolderKanban className="h-3 w-3 text-fg-muted" />
                     ) : item.kind === "file" ? (
                       <Paperclip className="h-3 w-3 text-emerald-600 dark:text-emerald-400" />
@@ -1585,8 +2000,11 @@ export function AskHomeView({
                     <ContextPickerMenu
                       useEverything={useEverything}
                       selectedContextIds={selectedContextIds}
+                      workspacePages={livePages}
                       onSelectEverything={selectEverything}
                       onToggleContextId={toggleContextId}
+                      onToggleLiveContextItem={toggleLiveContextItem}
+                      onUpdateAttachedContent={updateAttachedFileContent}
                     />
                   )}
                 </div>
@@ -1595,8 +2013,8 @@ export function AskHomeView({
                 <div ref={modelMenuRef} className="relative">
                   {loadingProviders ? (
                     <div className="inline-flex items-center gap-1.5 rounded-lg border border-border-subtle bg-elevated/40 px-2.5 py-1 text-[11px] text-fg-subtle">
-                      <Loader2 className="h-3 w-3 animate-spin" />
-                      <span>Loading...</span>
+                      <FastSpinner className="h-3 w-3" />
+                      <TextShimmer>Loading...</TextShimmer>
                     </div>
                   ) : (
                     <>

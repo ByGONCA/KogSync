@@ -319,18 +319,22 @@ export async function syncWorkspaceIntegration(params: {
       };
     });
 
-    // Skip unchanged rows by comparing content_hash against existing records
+    // Skip unchanged rows by comparing content_hash against existing records (chunked to avoid 414 URI Too Long)
     const externalIds = rows.map((r) => r.external_id);
-    const { data: existingHashes } = await supabase
-      .from("workspace_integration_items")
-      .select("external_id, content_hash")
-      .eq("integration_id", tokenRes.integrationId)
-      .eq("workspace_id", workspaceId)
-      .in("external_id", externalIds);
+    const existingMap = new Map<string, string>();
+    for (let i = 0; i < externalIds.length; i += 100) {
+      const chunk = externalIds.slice(i, i + 100);
+      const { data: existingHashes } = await supabase
+        .from("workspace_integration_items")
+        .select("external_id, content_hash")
+        .eq("integration_id", tokenRes.integrationId)
+        .eq("workspace_id", workspaceId)
+        .in("external_id", chunk);
 
-    const existingMap = new Map(
-      (existingHashes ?? []).map((row) => [row.external_id, row.content_hash])
-    );
+      for (const row of existingHashes ?? []) {
+        existingMap.set(row.external_id, row.content_hash);
+      }
+    }
     const changedRows = rows.filter(
       (row) => existingMap.get(row.external_id) !== row.content_hash
     );

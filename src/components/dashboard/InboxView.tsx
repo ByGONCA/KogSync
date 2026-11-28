@@ -11,6 +11,7 @@ import {
   Sparkles,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { ScrollReveal, TabTransition } from "@/components/motion";
 
 export interface InboxItem {
   id: string;
@@ -139,7 +140,10 @@ export function InboxView({
         Today
       </div>
 
-      <div className="surface-card divide-y divide-border-subtle rounded-xl border border-border-subtle overflow-hidden">
+      <TabTransition
+        transitionKey={filter}
+        className="surface-card divide-y divide-border-subtle rounded-xl border border-border-subtle overflow-hidden"
+      >
         {filtered.length === 0 ? (
           <div className="flex flex-col items-center justify-center py-12 text-center">
             <Bell className="h-6 w-6 text-fg-subtle mb-2" />
@@ -147,7 +151,7 @@ export function InboxView({
             <p className="mt-1 text-[11px] text-fg-subtle">No notifications in this filter.</p>
           </div>
         ) : (
-          filtered.map((item) => {
+          filtered.map((item, idx) => {
             const Icon =
               item.category === "security"
                 ? ShieldCheck
@@ -162,10 +166,10 @@ export function InboxView({
                   : "text-amber-500";
 
             return (
+              <ScrollReveal key={item.id} variant="left" repeat delayMs={idx * 35}>
               <div
-                key={item.id}
                 onClick={() => markRead(item.id)}
-                className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 px-4 py-3 hover:bg-elevated/50 transition cursor-pointer"
+                className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 px-4 py-3 hover:bg-elevated/50 cursor-pointer"
               >
                 <div className="flex items-center gap-3 min-w-0">
                   <Icon className={`h-4 w-4 shrink-0 ${iconColor}`} />
@@ -189,10 +193,11 @@ export function InboxView({
                   </span>
                 </div>
               </div>
+              </ScrollReveal>
             );
           })
         )}
-      </div>
+      </TabTransition>
     </div>
   );
 }

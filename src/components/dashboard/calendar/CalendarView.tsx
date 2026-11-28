@@ -7,12 +7,14 @@ import {
   Calendar as CalendarIcon,
   Check,
   CheckCircle2,
+  ChevronDown,
   ChevronLeft,
   ChevronRight,
   Clock,
   ExternalLink,
   Loader2,
   MapPin,
+  Orbit,
   PanelRightClose,
   PanelRightOpen,
   Plus,
@@ -23,6 +25,16 @@ import {
   X,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { useTheme } from "@/components/theme/ThemeProvider";
+import { safeHttpUrl } from "@/lib/url";
+import {
+  IndeterminateBar,
+  ScrollReveal,
+  ShimmerSkeleton,
+  TabTransition,
+  gsap,
+  useGSAP,
+} from "@/components/motion";
 import type {
   CalendarFeedResponse,
   CalendarItemKind,
@@ -161,8 +173,51 @@ export function CalendarView({ workingSchedule }: CalendarViewProps) {
   const [banner, setBanner] = useState<{ kind: "success" | "error"; text: string } | null>(null);
 
   const [selectedItem, setSelectedItem] = useState<UnifiedCalendarItem | null>(null);
+  const [askMenuOpen, setAskMenuOpen] = useState(false);
+  const askMenuRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    const onMouseDown = (e: MouseEvent) => {
+      if (askMenuRef.current && !askMenuRef.current.contains(e.target as Node)) {
+        setAskMenuOpen(false);
+      }
+    };
+    document.addEventListener("mousedown", onMouseDown);
+    return () => document.removeEventListener("mousedown", onMouseDown);
+  }, []);
   const [createOpen, setCreateOpen] = useState(false);
   const [rightSidebarOpen, setRightSidebarOpen] = useState(true);
+  const rightSidebarRef = React.useRef<HTMLElement>(null);
+  const { reduceMotion } = useTheme();
+
+  useGSAP(
+    () => {
+      const el = rightSidebarRef.current;
+      if (!el) return;
+      if (reduceMotion) {
+        gsap.set(el, { x: 0, opacity: rightSidebarOpen ? 1 : 0 });
+        return;
+      }
+      const mm = gsap.matchMedia();
+      mm.add(
+        {
+          reduce: "(prefers-reduced-motion: reduce)",
+          motion: "(prefers-reduced-motion: no-preference)",
+        },
+        (context) => {
+          const { reduce } = context.conditions as { reduce: boolean };
+          gsap.to(el, {
+            x: rightSidebarOpen || reduce ? 0 : 28,
+            opacity: rightSidebarOpen ? 1 : 0,
+            duration: reduce ? 0.18 : 0.48,
+            ease: "expo.out",
+            overwrite: "auto",
+          });
+        }
+      );
+    },
+    { scope: rightSidebarRef, dependencies: [rightSidebarOpen, reduceMotion] }
+  );
 
   // Create wizard state
   const [createStep, setCreateStep] = useState<1 | 2 | 3>(1);
@@ -221,6 +276,8 @@ export function CalendarView({ workingSchedule }: CalendarViewProps) {
 
   const windowBounds = useMemo(() => getWindowForMode(anchorDate, mode), [anchorDate, mode]);
 
+  const calendarAbortRef = useRef<AbortController | null>(null);
+
   const loadCalendar = useCallback(
     async (forceRefresh = false) => {
       const startIso = windowBounds.start.toISOString();
@@ -234,26 +291,37 @@ export function CalendarView({ workingSchedule }: CalendarViewProps) {
         return;
       }
 
+      calendarAbortRef.current?.abort();
+      const controller = new AbortController();
+      calendarAbortRef.current = controller;
+
       if (forceRefresh) setRefreshing(true);
       else if (!cached) setLoading(true);
 
       try {
         const res = await fetch(
           `/api/calendar?start=${encodeURIComponent(startIso)}&end=${encodeURIComponent(endIso)}`,
-          { cache: "no-store" }
+          { cache: "no-store", signal: controller.signal }
         );
         const data = (await res.json()) as CalendarFeedResponse & { error?: string };
         if (!res.ok) {
           setBanner({ kind: "error", text: data.error || "Unable to load calendar." });
           return;
         }
+        if (cacheRef.current.size >= 30 && !cacheRef.current.has(cacheKey)) {
+          const oldest = cacheRef.current.keys().next().value;
+          if (oldest) cacheRef.current.delete(oldest);
+        }
         cacheRef.current.set(cacheKey, { data, fetchedAtMs: Date.now() });
         setItems(data.items ?? []);
-      } catch {
+      } catch (err) {
+        if (err instanceof DOMException && err.name === "AbortError") return;
         setBanner({ kind: "error", text: "Network error while loading calendar." });
       } finally {
-        setLoading(false);
-        setRefreshing(false);
+        if (calendarAbortRef.current === controller) {
+          setLoading(false);
+          setRefreshing(false);
+        }
       }
     },
     [windowBounds]
@@ -261,6 +329,9 @@ export function CalendarView({ workingSchedule }: CalendarViewProps) {
 
   useEffect(() => {
     void loadCalendar(false);
+    return () => {
+      calendarAbortRef.current?.abort();
+    };
   }, [loadCalendar]);
 
   const handleNavigate = (dir: -1 | 0 | 1) => {
@@ -388,6 +459,18 @@ export function CalendarView({ workingSchedule }: CalendarViewProps) {
     }).catch(() => {});
   };
 
+  const dragCleanupRef = useRef<(() => void) | null>(null);
+  const dragSuppressTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    return () => {
+      dragCleanupRef.current?.();
+      if (dragSuppressTimerRef.current) {
+        clearTimeout(dragSuppressTimerRef.current);
+      }
+    };
+  }, []);
+
   const startItemDrag = (
     e: React.PointerEvent,
     item: UnifiedCalendarItem,
@@ -400,12 +483,17 @@ export function CalendarView({ workingSchedule }: CalendarViewProps) {
     e.stopPropagation();
     e.preventDefault();
 
+    dragCleanupRef.current?.();
+
     const originX = e.clientX;
     const originY = e.clientY;
     let moved = false;
     let latestDayKey = initialDayKey;
     let latestStartMins = initialStartMins;
     let latestDurationMins = initialDurationMins;
+    let renderedDayKey = initialDayKey;
+    let renderedStartMins = initialStartMins;
+    let renderedDurationMins = initialDurationMins;
 
     const dayKeys = weekDays.map((d) => toDayKey(d));
     const initialDayIdx = dayKeys.indexOf(initialDayKey);
@@ -446,23 +534,40 @@ export function CalendarView({ workingSchedule }: CalendarViewProps) {
         );
       }
 
-      setDragState({
-        itemId: item.id,
-        kind,
-        dayKey: latestDayKey,
-        startMins: latestStartMins,
-        durationMins: latestDurationMins,
-      });
+      if (
+        latestDayKey !== renderedDayKey ||
+        latestStartMins !== renderedStartMins ||
+        latestDurationMins !== renderedDurationMins
+      ) {
+        renderedDayKey = latestDayKey;
+        renderedStartMins = latestStartMins;
+        renderedDurationMins = latestDurationMins;
+        setDragState({
+          itemId: item.id,
+          kind,
+          dayKey: latestDayKey,
+          startMins: latestStartMins,
+          durationMins: latestDurationMins,
+        });
+      }
+    };
+
+    const cleanup = () => {
+      window.removeEventListener("pointermove", handleMove);
+      window.removeEventListener("pointerup", handleUp);
+      if (dragCleanupRef.current === cleanup) {
+        dragCleanupRef.current = null;
+      }
     };
 
     const handleUp = () => {
-      window.removeEventListener("pointermove", handleMove);
-      window.removeEventListener("pointerup", handleUp);
+      cleanup();
       setDragState(null);
 
       if (moved) {
         suppressNextClickRef.current = true;
-        setTimeout(() => {
+        if (dragSuppressTimerRef.current) clearTimeout(dragSuppressTimerRef.current);
+        dragSuppressTimerRef.current = setTimeout(() => {
           suppressNextClickRef.current = false;
         }, 120);
         if (
@@ -480,6 +585,7 @@ export function CalendarView({ workingSchedule }: CalendarViewProps) {
       }
     };
 
+    dragCleanupRef.current = cleanup;
     window.addEventListener("pointermove", handleMove);
     window.addEventListener("pointerup", handleUp);
   };
@@ -713,15 +819,22 @@ export function CalendarView({ workingSchedule }: CalendarViewProps) {
 
       {/* Main 2-Column Architecture: Calendar Grid + Collapsible Right Sidebar */}
       <div
-        className={`flex-1 min-h-0 grid grid-cols-1 gap-3 ${
+        className={`flex-1 min-h-0 grid grid-cols-1 transition-[grid-template-columns,gap] duration-[420ms] ease-[cubic-bezier(0.16,1,0.3,1)] motion-reduce:transition-none ${
           rightSidebarOpen
-            ? "lg:grid-cols-[minmax(0,1fr)_280px] xl:grid-cols-[minmax(0,1fr)_300px]"
-            : ""
+            ? "gap-3 lg:grid-cols-[minmax(0,1fr)_280px] xl:grid-cols-[minmax(0,1fr)_300px]"
+            : "gap-0 lg:grid-cols-[minmax(0,1fr)_0px]"
         }`}
       >
         <div className="h-full min-h-0 min-w-0 flex flex-col">
       {loading ? (
-        <div className="flex-1 min-h-0 rounded-2xl border border-border-subtle bg-surface animate-pulse" />
+        <div className="flex-1 min-h-0 flex flex-col gap-3 rounded-2xl border border-border-subtle bg-surface overflow-hidden">
+          <IndeterminateBar />
+          <div className="p-4 flex-1 grid grid-cols-7 gap-2">
+            {Array.from({ length: 14 }).map((_, i) => (
+              <ShimmerSkeleton key={i} className="h-full rounded-lg" />
+            ))}
+          </div>
+        </div>
       ) : mode === "month" ? (
         <div className="h-full flex flex-col overflow-hidden rounded-2xl border border-border-subtle bg-surface">
           <div className="shrink-0 grid grid-cols-7 border-b border-border-subtle bg-elevated/40">
@@ -1135,9 +1248,9 @@ export function CalendarView({ workingSchedule }: CalendarViewProps) {
                           </div>
 
                           <div className="flex items-center gap-2 shrink-0">
-                            {item.meetingUrl && (
+                            {safeHttpUrl(item.meetingUrl) && (
                               <a
-                                href={item.meetingUrl}
+                                href={safeHttpUrl(item.meetingUrl)!}
                                 target="_blank"
                                 rel="noopener noreferrer"
                                 onClick={(e) => e.stopPropagation()}
@@ -1147,9 +1260,9 @@ export function CalendarView({ workingSchedule }: CalendarViewProps) {
                                 Join
                               </a>
                             )}
-                            {item.sourceUrl && (
+                            {safeHttpUrl(item.sourceUrl) && (
                               <a
-                                href={item.sourceUrl}
+                                href={safeHttpUrl(item.sourceUrl)!}
                                 target="_blank"
                                 rel="noopener noreferrer"
                                 onClick={(e) => e.stopPropagation()}
@@ -1172,10 +1285,13 @@ export function CalendarView({ workingSchedule }: CalendarViewProps) {
         </div>
 
         {/* Right Sidebar: Mini Calendar + Filters + Up Next */}
-        {rightSidebarOpen && (
         <aside
+          ref={rightSidebarRef}
           aria-label="Calendar Sidebar"
-          className="h-full min-h-0 flex flex-col gap-3 overflow-hidden"
+          aria-hidden={!rightSidebarOpen}
+          className={`h-full min-h-0 flex flex-col gap-3 overflow-hidden ${
+            rightSidebarOpen ? "" : "pointer-events-none max-lg:hidden"
+          }`}
         >
           {/* Mini Month Calendar */}
           <div className="shrink-0 rounded-2xl border border-border-subtle bg-surface p-3">
@@ -1301,8 +1417,11 @@ export function CalendarView({ workingSchedule }: CalendarViewProps) {
                 No upcoming items
               </div>
             ) : (
-              <div className="flex-1 min-h-0 overflow-y-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden space-y-2">
-                {rightPanelItems.map((item) => {
+              <TabTransition
+                transitionKey={kindFilter}
+                className="kogsync-smooth-scroll flex-1 min-h-0 overflow-y-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden space-y-2"
+              >
+                {rightPanelItems.map((item, idx) => {
                   const accentBar =
                     item.kind === "meeting"
                       ? "bg-emerald-500"
@@ -1323,8 +1442,8 @@ export function CalendarView({ workingSchedule }: CalendarViewProps) {
                         });
 
                   return (
+                    <ScrollReveal key={item.id} variant="left" repeat delayMs={Math.min(idx * 25, 150)}>
                     <button
-                      key={item.id}
                       type="button"
                       onClick={() => setSelectedItem(item)}
                       className="group flex w-full items-stretch gap-2.5 rounded-xl border border-border-subtle bg-surface p-3 text-left transition hover:border-border-strong cursor-pointer"
@@ -1347,19 +1466,19 @@ export function CalendarView({ workingSchedule }: CalendarViewProps) {
                         </div>
                       </div>
                     </button>
+                    </ScrollReveal>
                   );
                 })}
-              </div>
+              </TabTransition>
             )}
           </div>
         </aside>
-        )}
       </div>
 
       {/* Item Detail Modal */}
       {selectedItem && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4"
+          className="kogsync-scrim-enter fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4"
           onClick={() => setSelectedItem(null)}
         >
           <div
@@ -1463,9 +1582,98 @@ export function CalendarView({ workingSchedule }: CalendarViewProps) {
               </div>
 
               <div className="flex items-center gap-2">
-                {selectedItem.meetingUrl && (
+                <div ref={askMenuRef} className="relative">
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    size="sm"
+                    aria-expanded={askMenuOpen}
+                    onClick={() => setAskMenuOpen((o) => !o)}
+                  >
+                    <Orbit className="h-3.5 w-3.5 text-brand-primary" />
+                    <span>Ask AI</span>
+                    <ChevronDown className="h-3 w-3 text-fg-subtle" />
+                  </Button>
+
+                  {askMenuOpen && (
+                    <div className="glass-popover absolute bottom-10 right-0 z-30 w-60 rounded-xl border p-1.5 shadow-2xl space-y-0.5">
+                      {(
+                        [
+                          { id: "brief", label: "Prepare meeting brief & agenda" },
+                          { id: "actions", label: "Extract action items & next steps" },
+                          { id: "followup", label: "Draft follow-up / email" },
+                          { id: "open", label: "Open in KogAI" },
+                        ] as const
+                      ).map((opt) => (
+                        <button
+                          key={opt.id}
+                          type="button"
+                          onClick={() => {
+                            const timeDesc = selectedItem.allDay
+                              ? `${new Date(selectedItem.startAt).toLocaleDateString()} (All day)`
+                              : `${new Date(selectedItem.startAt).toLocaleString()}${
+                                  selectedItem.endAt
+                                    ? ` to ${new Date(selectedItem.endAt).toLocaleTimeString()}`
+                                    : ""
+                                }`;
+
+                            const contextLines = [
+                              `Event: ${selectedItem.title}`,
+                              `Provider: ${selectedItem.providerName} (${selectedItem.kind})`,
+                              `Time: ${timeDesc}`,
+                              selectedItem.organizer ? `Organizer / Assignee: ${selectedItem.organizer}` : null,
+                              selectedItem.location ? `Location: ${selectedItem.location}` : null,
+                              selectedItem.meetingUrl ? `Meeting Link: ${selectedItem.meetingUrl}` : null,
+                              selectedItem.description
+                                ? `\nDetails / Agenda:\n${selectedItem.description.slice(0, 4000)}`
+                                : null,
+                            ]
+                              .filter(Boolean)
+                              .join("\n");
+
+                            const actionPrompt =
+                              opt.id === "brief"
+                                ? "Prepare a concise meeting brief and agenda for this event."
+                                : opt.id === "actions"
+                                  ? "Extract all key action items, deliverables, and next steps for this event."
+                                  : opt.id === "followup"
+                                    ? "Draft a professional follow-up email to the attendees/organizer regarding this event."
+                                    : "";
+
+                            const payload = {
+                              kind: "calendar",
+                              id: `calendar-${selectedItem.source}-${selectedItem.id}`,
+                              label: selectedItem.title,
+                              detail: `${selectedItem.providerName} · ${selectedItem.kind}`,
+                              content: contextLines,
+                              prompt: actionPrompt,
+                              strictContext: true,
+                              createdAt: Date.now(),
+                            };
+
+                            try {
+                              window.sessionStorage.setItem(
+                                "kogsync_ask_context_handoff",
+                                JSON.stringify(payload)
+                              );
+                            } catch {
+                              // ignore storage errors
+                            }
+                            setAskMenuOpen(false);
+                            router.push("/ask");
+                          }}
+                          className="flex w-full items-center rounded-lg px-2.5 py-1.5 text-left text-xs text-fg-default hover:bg-elevated cursor-pointer"
+                        >
+                          {opt.label}
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                </div>
+
+                {safeHttpUrl(selectedItem.meetingUrl) && (
                   <a
-                    href={selectedItem.meetingUrl}
+                    href={safeHttpUrl(selectedItem.meetingUrl)!}
                     target="_blank"
                     rel="noopener noreferrer"
                     className="inline-flex items-center gap-1.5 rounded-xl bg-brand-primary px-3 py-1.5 text-xs font-medium text-white hover:opacity-90"
@@ -1474,9 +1682,9 @@ export function CalendarView({ workingSchedule }: CalendarViewProps) {
                     Join Meeting
                   </a>
                 )}
-                {selectedItem.sourceUrl && (
+                {safeHttpUrl(selectedItem.sourceUrl) && (
                   <a
-                    href={selectedItem.sourceUrl}
+                    href={safeHttpUrl(selectedItem.sourceUrl)!}
                     target="_blank"
                     rel="noopener noreferrer"
                     className="inline-flex items-center gap-1.5 rounded-xl border border-border-subtle bg-elevated px-3 py-1.5 text-xs font-medium text-fg-default hover:bg-elevated/80"

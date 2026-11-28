@@ -599,8 +599,14 @@ DECLARE
     lock_ok BOOLEAN;
     caught_spoof BOOLEAN := false;
 BEGIN
-    SELECT id INTO alice_ws_id FROM public.workspaces WHERE owner_id = alice_id LIMIT 1;
-    SELECT id INTO bob_ws_id FROM public.workspaces WHERE owner_id = bob_id LIMIT 1;
+    SELECT workspace_id INTO alice_ws_id
+    FROM public.workspace_memberships
+    WHERE user_id = alice_id AND role = 'owner'
+    LIMIT 1;
+    SELECT workspace_id INTO bob_ws_id
+    FROM public.workspace_memberships
+    WHERE user_id = bob_id AND role = 'owner'
+    LIMIT 1;
 
     -- Add Bob as a non-owner member of Alice's workspace and seed an AI credential
     INSERT INTO public.workspace_memberships (workspace_id, user_id, role)

@@ -3,7 +3,7 @@ import { z } from "zod";
 import { createClient } from "@/lib/supabase/server";
 import { getCurrentUserWorkspace } from "@/lib/workspace";
 import { logger } from "@/lib/logger";
-import { verifySameOrigin } from "@/lib/security";
+import { checkDistributedRateLimit, verifySameOrigin } from "@/lib/security";
 
 const CreateFolderSchema = z.object({
   name: z.string().trim().min(1).max(120),
@@ -16,11 +16,23 @@ export async function POST(req: Request) {
     if (!verifySameOrigin(req)) {
       return NextResponse.json({ error: "Forbidden" }, { status: 403 });
     }
-    const { workspace, error: wsError } = await getCurrentUserWorkspace();
-    if (!workspace) {
+    const { workspace, membership, error: wsError } = await getCurrentUserWorkspace();
+    if (!workspace || !membership) {
       return NextResponse.json(
         { error: wsError || "Workspace not found" },
         { status: wsError === "Unauthorized" ? 401 : 404 }
+      );
+    }
+
+    const rate = await checkDistributedRateLimit(
+      `knowledge-write:${workspace.id}:${membership.user_id}`,
+      60,
+      15 * 60 * 1000
+    );
+    if (!rate.allowed) {
+      return NextResponse.json(
+        { error: `Too many requests. Try again in ${rate.retryAfterSeconds}s.` },
+        { status: 429, headers: { "Retry-After": String(rate.retryAfterSeconds) } }
       );
     }
 

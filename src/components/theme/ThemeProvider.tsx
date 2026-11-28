@@ -11,6 +11,8 @@ interface ThemeContextValue {
   toggleTheme: () => void;
   density: Density;
   setDensity: (density: Density) => void;
+  reduceMotion: boolean;
+  setReduceMotion: (reduce: boolean) => void;
 }
 
 const ThemeContext = createContext<ThemeContextValue>({
@@ -19,6 +21,8 @@ const ThemeContext = createContext<ThemeContextValue>({
   toggleTheme: () => {},
   density: "comfortable",
   setDensity: () => {},
+  reduceMotion: false,
+  setReduceMotion: () => {},
 });
 
 function getInitialTheme(): Theme {
@@ -37,6 +41,18 @@ function getInitialDensity(): Density {
   return "comfortable";
 }
 
+function getInitialReduceMotion(): boolean {
+  if (typeof document !== "undefined") {
+    if (document.documentElement.dataset.reduceMotion === "true") return true;
+    try {
+      return localStorage.getItem("kogsync-reduce-motion") === "true";
+    } catch {
+      return false;
+    }
+  }
+  return false;
+}
+
 function applyThemeClass(theme: Theme) {
   const root = document.documentElement;
   if (theme === "dark") {
@@ -52,9 +68,14 @@ function applyDensityAttr(density: Density) {
   document.documentElement.dataset.density = density;
 }
 
+function applyReduceMotionAttr(reduce: boolean) {
+  document.documentElement.dataset.reduceMotion = reduce ? "true" : "false";
+}
+
 export function ThemeProvider({ children }: { children: React.ReactNode }) {
   const [theme, setThemeState] = useState<Theme>(getInitialTheme);
   const [density, setDensityState] = useState<Density>(getInitialDensity);
+  const [reduceMotion, setReduceMotionState] = useState<boolean>(getInitialReduceMotion);
 
   const setTheme = (next: Theme) => {
     setThemeState(next);
@@ -76,12 +97,32 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
     }
   }, []);
 
+  const setReduceMotion = useCallback((next: boolean) => {
+    setReduceMotionState(next);
+    applyReduceMotionAttr(next);
+    try {
+      localStorage.setItem("kogsync-reduce-motion", next ? "true" : "false");
+    } catch {
+      // Ignore storage access errors
+    }
+  }, []);
+
   const toggleTheme = () => {
     setTheme(theme === "dark" ? "light" : "dark");
   };
 
   return (
-    <ThemeContext.Provider value={{ theme, setTheme, toggleTheme, density, setDensity }}>
+    <ThemeContext.Provider
+      value={{
+        theme,
+        setTheme,
+        toggleTheme,
+        density,
+        setDensity,
+        reduceMotion,
+        setReduceMotion,
+      }}
+    >
       {children}
     </ThemeContext.Provider>
   );

@@ -30,7 +30,9 @@ export async function POST(req: Request) {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     }
 
-    const rate = await checkDistributedRateLimit(`email-change:${user.id}`, 5, 15 * 60 * 1000);
+    const rate = await checkDistributedRateLimit(`email-change:${user.id}`, 5, 15 * 60 * 1000, {
+      failClosedInProd: true,
+    });
     if (!rate.allowed) {
       return NextResponse.json(
         { error: `Too many email change attempts. Try again in ${rate.retryAfterSeconds}s.` },

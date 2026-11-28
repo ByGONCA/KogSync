@@ -3,7 +3,14 @@ import { z } from "zod";
 import { createClient } from "@/lib/supabase/server";
 import { getCurrentUserWorkspace } from "@/lib/workspace";
 import { logger } from "@/lib/logger";
-import { verifySameOrigin } from "@/lib/security";
+import { checkDistributedRateLimit, verifySameOrigin } from "@/lib/security";
+import { computeContentHash } from "@/lib/crypto";
+import {
+  extractPlainExcerpt,
+  getUtf8ByteLength,
+  hasForbiddenDataUri,
+  PAGE_CONTENT_MAX_BYTES,
+} from "@/lib/knowledge/page-blocks";
 
 const UuidSchema = z.string().uuid();
 
@@ -12,8 +19,68 @@ const UpdatePageSchema = z.object({
   folderId: z.string().uuid().nullable().optional(),
   starred: z.boolean().optional(),
   excerpt: z.string().trim().max(600).optional(),
-  content: z.string().max(150000).optional(),
+  content: z
+    .string()
+    .max(PAGE_CONTENT_MAX_BYTES)
+    .refine((val) => getUtf8ByteLength(val) <= PAGE_CONTENT_MAX_BYTES, {
+      message: "Page content exceeds maximum size limit",
+    })
+    .refine((val) => !hasForbiddenDataUri(val), {
+      message: "Embedded base64/data URIs are not permitted",
+    })
+    .optional(),
 });
+
+export async function GET(
+  _req: Request,
+  context: { params: Promise<{ id: string }> }
+) {
+  try {
+    const { workspace, membership, error: wsError } = await getCurrentUserWorkspace();
+    if (!workspace || !membership) {
+      return NextResponse.json(
+        { error: wsError || "Workspace not found" },
+        { status: wsError === "Unauthorized" ? 401 : 404 }
+      );
+    }
+
+    const rate = await checkDistributedRateLimit(
+      `knowledge-read:${workspace.id}:${membership.user_id}`,
+      60,
+      60 * 1000
+    );
+    if (!rate.allowed) {
+      return NextResponse.json(
+        { error: `Too many requests. Try again in ${rate.retryAfterSeconds}s.` },
+        { status: 429, headers: { "Retry-After": String(rate.retryAfterSeconds) } }
+      );
+    }
+
+    const { id } = await context.params;
+    if (!UuidSchema.safeParse(id).success) {
+      return NextResponse.json({ error: "Invalid page ID" }, { status: 400 });
+    }
+
+    const supabase = await createClient();
+    const { data, error } = await supabase
+      .from("knowledge_pages")
+      .select("id, title, folder_id, excerpt, content, starred, updated_at")
+      .eq("id", id)
+      .eq("workspace_id", workspace.id)
+      .single();
+
+    if (error || !data) {
+      return NextResponse.json({ error: "Page not found" }, { status: 404 });
+    }
+
+    return NextResponse.json({ page: data });
+  } catch (err) {
+    logger.error("Unexpected error in GET /api/knowledge/pages/[id]", {
+      error: err instanceof Error ? err.message : String(err),
+    });
+    return NextResponse.json({ error: "Internal server error" }, { status: 500 });
+  }
+}
 
 export async function PATCH(
   req: Request,
@@ -24,11 +91,23 @@ export async function PATCH(
       return NextResponse.json({ error: "Forbidden" }, { status: 403 });
     }
 
-    const { workspace, error: wsError } = await getCurrentUserWorkspace();
-    if (!workspace) {
+    const { workspace, membership, error: wsError } = await getCurrentUserWorkspace();
+    if (!workspace || !membership) {
       return NextResponse.json(
         { error: wsError || "Workspace not found" },
         { status: wsError === "Unauthorized" ? 401 : 404 }
+      );
+    }
+
+    const rate = await checkDistributedRateLimit(
+      `knowledge-write:${workspace.id}:${membership.user_id}`,
+      60,
+      15 * 60 * 1000
+    );
+    if (!rate.allowed) {
+      return NextResponse.json(
+        { error: `Too many requests. Try again in ${rate.retryAfterSeconds}s.` },
+        { status: 429, headers: { "Retry-After": String(rate.retryAfterSeconds) } }
       );
     }
 
@@ -43,14 +122,56 @@ export async function PATCH(
     }
 
     const supabase = await createClient();
+    const { data: existing, error: fetchError } = await supabase
+      .from("knowledge_pages")
+      .select("id, title, folder_id, excerpt, content, starred, updated_at")
+      .eq("id", id)
+      .eq("workspace_id", workspace.id)
+      .single();
+
+    if (fetchError || !existing) {
+      return NextResponse.json({ error: "Page not found" }, { status: 404 });
+    }
+
+    const nextTitle = parsed.data.title ?? existing.title;
+    const nextFolderId =
+      parsed.data.folderId !== undefined ? parsed.data.folderId : existing.folder_id;
+    const nextStarred =
+      parsed.data.starred !== undefined ? parsed.data.starred : existing.starred;
+    const nextContent =
+      parsed.data.content !== undefined ? parsed.data.content : existing.content;
+    const nextExcerpt =
+      parsed.data.excerpt !== undefined
+        ? parsed.data.excerpt
+        : parsed.data.content !== undefined
+          ? extractPlainExcerpt(nextContent, 240)
+          : existing.excerpt;
+
+    const prevHash = computeContentHash(
+      JSON.stringify([
+        existing.title,
+        existing.folder_id,
+        existing.starred,
+        existing.excerpt,
+        existing.content,
+      ])
+    );
+    const nextHash = computeContentHash(
+      JSON.stringify([nextTitle, nextFolderId, nextStarred, nextExcerpt, nextContent])
+    );
+
+    if (prevHash === nextHash) {
+      return NextResponse.json({ page: existing, skipped: true });
+    }
+
     const { data, error } = await supabase
       .from("knowledge_pages")
       .update({
-        ...(parsed.data.title !== undefined ? { title: parsed.data.title } : {}),
-        ...(parsed.data.folderId !== undefined ? { folder_id: parsed.data.folderId } : {}),
-        ...(parsed.data.starred !== undefined ? { starred: parsed.data.starred } : {}),
-        ...(parsed.data.excerpt !== undefined ? { excerpt: parsed.data.excerpt } : {}),
-        ...(parsed.data.content !== undefined ? { content: parsed.data.content } : {}),
+        ...(nextTitle !== existing.title ? { title: nextTitle } : {}),
+        ...(nextFolderId !== existing.folder_id ? { folder_id: nextFolderId } : {}),
+        ...(nextStarred !== existing.starred ? { starred: nextStarred } : {}),
+        ...(nextExcerpt !== existing.excerpt ? { excerpt: nextExcerpt } : {}),
+        ...(nextContent !== existing.content ? { content: nextContent } : {}),
         updated_at: new Date().toISOString(),
       })
       .eq("id", id)
@@ -80,11 +201,23 @@ export async function DELETE(
       return NextResponse.json({ error: "Forbidden" }, { status: 403 });
     }
 
-    const { workspace, error: wsError } = await getCurrentUserWorkspace();
-    if (!workspace) {
+    const { workspace, membership, error: wsError } = await getCurrentUserWorkspace();
+    if (!workspace || !membership) {
       return NextResponse.json(
         { error: wsError || "Workspace not found" },
         { status: wsError === "Unauthorized" ? 401 : 404 }
+      );
+    }
+
+    const rate = await checkDistributedRateLimit(
+      `knowledge-write:${workspace.id}:${membership.user_id}`,
+      60,
+      15 * 60 * 1000
+    );
+    if (!rate.allowed) {
+      return NextResponse.json(
+        { error: `Too many requests. Try again in ${rate.retryAfterSeconds}s.` },
+        { status: 429, headers: { "Retry-After": String(rate.retryAfterSeconds) } }
       );
     }
 

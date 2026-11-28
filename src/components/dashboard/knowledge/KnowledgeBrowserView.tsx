@@ -35,7 +35,8 @@ import {
 } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { HoldButton } from "@/components/ui/hold-button";
-import { RevealOnScroll } from "@/components/ui/RevealOnScroll";
+import { IndeterminateBar, ScrollReveal, ShimmerSkeleton, TabTransition } from "@/components/motion";
+import { PageBlockEditor } from "./PageBlockEditor";
 import type { KnowledgeFolder, KnowledgeLocation, KnowledgePage } from "./types";
 
 interface KnowledgeBrowserViewProps {
@@ -51,6 +52,11 @@ interface KnowledgeBrowserViewProps {
   onOpenMovePage: (pageId: string) => void;
   onDeleteFolder: (folderId: string) => void;
   onDeletePage: (pageId: string) => void;
+  onSavePageContent: (
+    pageId: string,
+    updates: { title?: string; content?: string; excerpt?: string }
+  ) => Promise<{ ok: boolean; error?: string }>;
+  onHydratePageContent: (pageId: string, content: string) => void;
 }
 
 function GlossyFolderIcon({ idSuffix }: { idSuffix: string }) {
@@ -154,7 +160,10 @@ export function KnowledgeBrowserView({
   onOpenMovePage,
   onDeleteFolder,
   onDeletePage,
+  onSavePageContent,
+  onHydratePageContent,
 }: KnowledgeBrowserViewProps) {
+  const [loadingPageId, setLoadingPageId] = useState<string | null>(null);
   const [viewMode, setViewMode] = useState<"list" | "grid">("grid");
   const [sortMode, setSortMode] = useState<"edited" | "title">("edited");
   const [pendingDelete, setPendingDelete] = useState<{
@@ -244,6 +253,47 @@ export function KnowledgeBrowserView({
     return { totalItems: subCount + pageCount, pageCount };
   };
 
+  useEffect(() => {
+    if (!currentPage || currentPage.content !== undefined) return;
+    const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(
+      currentPage.id
+    );
+    if (!isUuid) {
+      onHydratePageContent(
+        currentPage.id,
+        `# ${currentPage.title}\n\n${currentPage.excerpt || ""}`.trim()
+      );
+      return;
+    }
+
+    let active = true;
+    setLoadingPageId(currentPage.id);
+    void fetch(`/api/knowledge/pages/${currentPage.id}`, { cache: "no-store" })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data: { page?: { content?: string } } | null) => {
+        if (!active) return;
+        const loaded =
+          typeof data?.page?.content === "string"
+            ? data.page.content
+            : `# ${currentPage.title}\n\n${currentPage.excerpt || ""}`.trim();
+        onHydratePageContent(currentPage.id, loaded);
+      })
+      .catch(() => {
+        if (!active) return;
+        onHydratePageContent(
+          currentPage.id,
+          `# ${currentPage.title}\n\n${currentPage.excerpt || ""}`.trim()
+        );
+      })
+      .finally(() => {
+        if (active) setLoadingPageId((prev) => (prev === currentPage.id ? null : prev));
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [currentPage, onHydratePageContent]);
+
   // Page reader view
   if (location.kind === "page") {
     if (!currentPage) {
@@ -266,7 +316,7 @@ export function KnowledgeBrowserView({
     const parentFolder = folderMap.get(currentPage.folderId);
 
     return (
-      <div key={locationKey} className="w-full px-6 py-6 md:px-8 animate-kogsync-folder-open">
+      <TabTransition transitionKey={locationKey} className="w-full px-6 py-6 md:px-8">
         <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
           <Button
             type="button"
@@ -320,29 +370,42 @@ export function KnowledgeBrowserView({
               )}
               <span>{copiedId === currentPage.id ? "Copied" : "Copy link"}</span>
             </Button>
+
+            <Button
+              type="button"
+              variant="secondary"
+              size="sm"
+              onClick={() =>
+                setPendingDelete({
+                  kind: "page",
+                  id: currentPage.id,
+                  name: currentPage.title,
+                })
+              }
+              className="text-status-error hover:border-status-error/40"
+              aria-label="Delete page"
+              title="Delete page"
+            >
+              <Trash2 strokeWidth={1.5} />
+            </Button>
           </div>
         </div>
 
-        <article className="max-w-3xl space-y-4">
-          <div className="space-y-1.5">
-            <div className="flex items-center gap-2 font-mono tabular-nums text-[11px] text-fg-subtle">
-              <span>{parentFolder?.name ?? "Workspace"}</span>
-              <span>·</span>
-              <span>Updated {currentPage.updatedAt}</span>
-            </div>
-            <h1 className="text-2xl font-bold tracking-tight text-fg-default">
-              {currentPage.title}
-            </h1>
+        {loadingPageId === currentPage.id && currentPage.content === undefined ? (
+          <div className="mx-auto w-[90%] max-w-5xl space-y-4 py-4">
+            <IndeterminateBar />
+            <ShimmerSkeleton className="h-10 w-2/3 rounded-xl border border-border-subtle bg-elevated" />
+            <ShimmerSkeleton className="h-44 rounded-xl border border-border-subtle bg-elevated" />
           </div>
-
-          <div className="rounded-xl border border-border-subtle bg-elevated p-5 space-y-3">
-            <p className="text-sm leading-relaxed text-fg-default">{currentPage.excerpt}</p>
-            <p className="text-xs text-fg-subtle border-t border-border-subtle pt-3">
-              Page preview shell — full native markdown editing and persistence will connect here.
-            </p>
-          </div>
-        </article>
-      </div>
+        ) : (
+          <PageBlockEditor
+            page={currentPage}
+            allPages={pages}
+            onNavigatePage={(pageId) => onNavigate({ kind: "page", pageId })}
+            onSavePage={onSavePageContent}
+          />
+        )}
+      </TabTransition>
     );
   }
 
@@ -386,7 +449,7 @@ export function KnowledgeBrowserView({
     <div
       key={locationKey}
       ref={containerRef}
-      className="w-full px-6 py-6 md:px-8 space-y-6 animate-kogsync-folder-open"
+      className="w-full px-6 py-6 md:px-8 space-y-6 kogsync-tab-enter"
     >
       {/* Top Controls Row: Back (in folder) + List/Grid Switcher | Folder + New Page */}
       <div className="flex flex-wrap items-center justify-between gap-4">
@@ -479,7 +542,7 @@ export function KnowledgeBrowserView({
             {visibleSubfolders.map((folder, idx) => {
               const { totalItems } = getFolderStats(folder.id);
               return (
-                <RevealOnScroll key={folder.id} delayMs={(idx % 5) * 40}>
+                <ScrollReveal key={folder.id} delayMs={(idx % 5) * 40}>
                 <div
                   onClick={() => onNavigate({ kind: "folder", folderId: folder.id })}
                   className="surface-card group relative flex flex-col items-center rounded-2xl border border-border-subtle hover:border-border-strong p-4 pt-8 pb-4 text-center transition duration-200 hover:-translate-y-0.5 active:scale-[0.985] cursor-pointer"
@@ -547,7 +610,7 @@ export function KnowledgeBrowserView({
                     {totalItems} {totalItems === 1 ? "Page" : "Pages"} · {folder.updatedAt}
                   </div>
                 </div>
-                </RevealOnScroll>
+                </ScrollReveal>
               );
             })}
           </div>
@@ -601,7 +664,7 @@ export function KnowledgeBrowserView({
               const folderName = folderMap.get(page.folderId)?.name ?? "Workspace";
 
               return (
-                <RevealOnScroll key={page.id} delayMs={Math.min(idx * 25, 175)}>
+                <ScrollReveal key={page.id} delayMs={Math.min(idx * 25, 175)}>
                 <div
                   onClick={() => onNavigate({ kind: "page", pageId: page.id })}
                   className="group grid grid-cols-12 items-center px-4 py-3 text-xs hover:bg-elevated/70 transition cursor-pointer"
@@ -691,7 +754,7 @@ export function KnowledgeBrowserView({
                     </div>
                   </div>
                 </div>
-                </RevealOnScroll>
+                </ScrollReveal>
               );
             })}
           </div>
@@ -703,7 +766,7 @@ export function KnowledgeBrowserView({
             const previewBlocks = parsePagePreviewBlocks(page);
 
             return (
-              <RevealOnScroll key={page.id} delayMs={(idx % 6) * 35}>
+              <ScrollReveal key={page.id} delayMs={(idx % 6) * 35}>
               <div
                 onClick={() => onNavigate({ kind: "page", pageId: page.id })}
                 className="surface-card group relative flex flex-col overflow-hidden rounded-2xl border border-border-subtle hover:border-border-strong transition duration-200 hover:-translate-y-0.5 active:scale-[0.985] cursor-pointer"
@@ -830,7 +893,7 @@ export function KnowledgeBrowserView({
                   </div>
                 </div>
               </div>
-              </RevealOnScroll>
+              </ScrollReveal>
             );
           })}
         </div>

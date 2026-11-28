@@ -101,6 +101,7 @@ export const DEFAULT_KEYBINDS: Record<string, string> = {
 };
 
 export function eventToCombo(e: KeyboardEvent): string | null {
+  if (!e.key) return null;
   const rawKey = e.key.toLowerCase();
   if (rawKey === "control" || rawKey === "meta" || rawKey === "alt" || rawKey === "shift") {
     return null;
@@ -118,7 +119,7 @@ export function eventToCombo(e: KeyboardEvent): string | null {
 }
 
 export function matchesCombo(e: KeyboardEvent, combo: string): boolean {
-  if (!combo) return false;
+  if (!combo || !e.key) return false;
   const parts = combo.toLowerCase().split("+");
   const key = parts[parts.length - 1];
   const wantMod = parts.includes("mod");

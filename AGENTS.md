@@ -64,6 +64,12 @@
   - Omit CSS `transition` on interactive menu/dropdown item hover states so cursor movement and keyboard navigation are instantaneous.
   - Isolate search/filter input state inside `React.memo` menu subcomponents and apply `[contain:content]` on scrollable menu lists.
   - Ensure context pickers never enter an empty/unselected state (unchecking the last specific item falls back to `All`).
+- **Motion, Micro-Interactions & Loading UX Standard**:
+  - **Shared Primitives (`@/components/motion`)**: Use `SmoothScrollProvider`, `ScrollReveal` (`up`/`left`/`scale`), `ScrollCollapseCard`, `StaggerItem`, `ProgressBar`, `FastSpinner`, `TextShimmer`, `ShimmerSkeleton`, `IndeterminateBar`, and `ProgressChecklist` for all new views, async states, and lists.
+  - **Natural Springs & Snappy Durations**: Use GPU-composited `transform`, `opacity`, and `clip-path` with `cubic-bezier(0.16, 1, 0.3, 1)` (`0.15s–0.35s` for UI; origin-aware `var(--radix-dropdown-menu-content-transform-origin)` for popovers/dropdowns; never `scale(0)`).
+  - **Frequency Gate**: Never animate 100+/day keyboard-initiated actions (e.g., `CommandPalette` open/close stays 0ms instant).
+  - **Diverse Loading & Data Visualization**: Prefer directional `ShimmerSkeleton` + `IndeterminateBar` over flat `animate-pulse`, `TextShimmer` for AI thinking/querying states, `FastSpinner` (`600ms`) for active tasks, and distinct chart entrances (`kogsync-chart-wipe-x`, `kogsync-chart-grow-y`, `kogsync-chart-unfold`, `kogsync-chart-bloom`, `kogsync-chart-cascade`, `kogsync-chart-kpi`).
+  - **Reduced Motion**: Every new animation must include `@media (prefers-reduced-motion: reduce)` opacity-only fallbacks.
 - **No Internal Stack Exposure in UI**:
   - Never expose internal database engines, security primitives, or crypto implementation details (e.g., `PostgreSQL`, `pgvector`, `Row Level Security`, `RLS`, `AES-256-GCM`, `SECURITY DEFINER`) in user-facing UI labels, descriptions, badges, or sample data. Use plain product-facing copy instead.
 - **Page Width & Brand Assets**:

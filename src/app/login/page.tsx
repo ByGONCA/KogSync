@@ -2,6 +2,7 @@ import Link from "next/link";
 import Image from "next/image";
 import Script from "next/script";
 import { Button } from "@/components/ui/button";
+import { ScrollReveal } from "@/components/motion";
 import { loginAction } from "@/lib/auth/actions";
 
 const LOGIN_ERROR_MESSAGES: Record<string, string> = {
@@ -28,7 +29,8 @@ export default async function LoginPage({
           strategy="afterInteractive"
         />
       )}
-      <div className="w-full max-w-md rounded-xl border border-border-subtle bg-surface p-8 shadow-2xl">
+      <ScrollReveal className="w-full max-w-md">
+      <div className="w-full rounded-xl border border-border-subtle bg-surface p-8 shadow-2xl">
         <div className="mb-8 text-center">
           <div className="inline-flex items-center gap-2.5 mb-2">
             <Image
@@ -109,6 +111,7 @@ export default async function LoginPage({
           </Link>
         </p>
       </div>
+      </ScrollReveal>
     </main>
   );
 }

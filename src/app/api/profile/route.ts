@@ -97,6 +97,14 @@ export async function GET() {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     }
 
+    const rate = await checkDistributedRateLimit(`profile-read:${user.id}`, 120, 60 * 1000);
+    if (!rate.allowed) {
+      return NextResponse.json(
+        { error: `Too many requests. Try again in ${rate.retryAfterSeconds}s.` },
+        { status: 429, headers: { "Retry-After": String(rate.retryAfterSeconds) } }
+      );
+    }
+
     return NextResponse.json({
       profile: sanitizeUserMetadata(user.user_metadata as Record<string, unknown> | undefined),
       email: user.email ?? "",

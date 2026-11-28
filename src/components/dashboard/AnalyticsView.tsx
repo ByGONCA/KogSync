@@ -14,7 +14,7 @@ import type { Workspace } from "@/types/database";
 import type { DashboardSubTab, OverviewTab } from "./types";
 import { Button } from "@/components/ui/button";
 import { HoldButton } from "@/components/ui/hold-button";
-import { RevealOnScroll } from "@/components/ui/RevealOnScroll";
+import { ScrollReveal, ShimmerSkeleton } from "@/components/motion";
 import { WidgetChartRenderer } from "./overview/WidgetChartRenderer";
 import { WidgetStudioModal } from "./overview/WidgetStudioModal";
 import type {
@@ -274,9 +274,9 @@ export function AnalyticsView({
       {loading && widgets.length === 0 ? (
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
           {Array.from({ length: 6 }).map((_, idx) => (
-            <div
+            <ShimmerSkeleton
               key={idx}
-              className={`h-36 animate-pulse rounded-xl border border-border-subtle bg-elevated/60 ${
+              className={`h-36 rounded-xl border border-border-subtle bg-elevated/60 ${
                 idx >= 4 ? "lg:col-span-2 h-56" : ""
               }`}
             />
@@ -311,8 +311,10 @@ export function AnalyticsView({
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
           {visibleWidgets.map((widget, idx) => (
-            <RevealOnScroll
+            <ScrollReveal
               key={widget.id}
+              variant={(["up", "scale", "left"] as const)[idx % 3]}
+              repeat
               delayMs={(idx % 4) * 45}
               className={SPAN_CLASS[widget.span] ?? "lg:col-span-2"}
             >
@@ -405,7 +407,7 @@ export function AnalyticsView({
                 rangeOverride={range}
               />
             </div>
-            </RevealOnScroll>
+            </ScrollReveal>
           ))}
         </div>
       )}

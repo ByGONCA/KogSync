@@ -246,11 +246,11 @@ export function WidgetStudioModal({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-xs p-4"
+      className="kogsync-scrim-enter fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4"
       onClick={onClose}
     >
       <div
-        className="w-full max-w-4xl max-h-[90vh] overflow-y-auto rounded-2xl border border-border-strong bg-surface shadow-2xl"
+        className="kogsync-tab-enter w-full max-w-4xl max-h-[90vh] overflow-y-auto rounded-2xl border border-border-strong bg-surface shadow-2xl"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-center justify-between border-b border-border-subtle px-5 py-4">

@@ -4,7 +4,7 @@ import { createClient } from "@/lib/supabase/server";
 import { getCurrentUserWorkspace } from "@/lib/workspace";
 import { DEFAULT_METRIC_SNAPSHOTS, DEFAULT_OVERVIEW_WIDGETS } from "@/lib/overview/defaults";
 import { logger } from "@/lib/logger";
-import { verifySameOrigin } from "@/lib/security";
+import { checkDistributedRateLimit, verifySameOrigin } from "@/lib/security";
 import type { Json } from "@/types/database";
 
 const WIDGET_COLUMNS =
@@ -55,11 +55,23 @@ const seedingLocks = new Map<string, Promise<void>>();
 
 export async function GET() {
   try {
-    const { workspace, error: wsError } = await getCurrentUserWorkspace();
-    if (!workspace) {
+    const { workspace, membership, error: wsError } = await getCurrentUserWorkspace();
+    if (!workspace || !membership) {
       return NextResponse.json(
         { error: wsError || "Workspace not found" },
         { status: wsError === "Unauthorized" ? 401 : 404 }
+      );
+    }
+
+    const rate = await checkDistributedRateLimit(
+      `overview-read:${workspace.id}:${membership.user_id}`,
+      60,
+      60 * 1000
+    );
+    if (!rate.allowed) {
+      return NextResponse.json(
+        { error: `Too many requests. Try again in ${rate.retryAfterSeconds}s.` },
+        { status: 429, headers: { "Retry-After": String(rate.retryAfterSeconds) } }
       );
     }
 
@@ -184,11 +196,23 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: "Forbidden" }, { status: 403 });
     }
 
-    const { workspace, error: wsError } = await getCurrentUserWorkspace();
-    if (!workspace) {
+    const { workspace, membership, error: wsError } = await getCurrentUserWorkspace();
+    if (!workspace || !membership) {
       return NextResponse.json(
         { error: wsError || "Workspace not found" },
         { status: wsError === "Unauthorized" ? 401 : 404 }
+      );
+    }
+
+    const rate = await checkDistributedRateLimit(
+      `overview-write:${workspace.id}:${membership.user_id}`,
+      60,
+      15 * 60 * 1000
+    );
+    if (!rate.allowed) {
+      return NextResponse.json(
+        { error: `Too many requests. Try again in ${rate.retryAfterSeconds}s.` },
+        { status: 429, headers: { "Retry-After": String(rate.retryAfterSeconds) } }
       );
     }
 
@@ -247,11 +271,23 @@ export async function PATCH(request: Request) {
       return NextResponse.json({ error: "Forbidden" }, { status: 403 });
     }
 
-    const { workspace, error: wsError } = await getCurrentUserWorkspace();
-    if (!workspace) {
+    const { workspace, membership, error: wsError } = await getCurrentUserWorkspace();
+    if (!workspace || !membership) {
       return NextResponse.json(
         { error: wsError || "Workspace not found" },
         { status: wsError === "Unauthorized" ? 401 : 404 }
+      );
+    }
+
+    const rate = await checkDistributedRateLimit(
+      `overview-write:${workspace.id}:${membership.user_id}`,
+      60,
+      15 * 60 * 1000
+    );
+    if (!rate.allowed) {
+      return NextResponse.json(
+        { error: `Too many requests. Try again in ${rate.retryAfterSeconds}s.` },
+        { status: 429, headers: { "Retry-After": String(rate.retryAfterSeconds) } }
       );
     }
 
@@ -264,6 +300,12 @@ export async function PATCH(request: Request) {
     const supabase = await createClient();
 
     if ("reset" in parsed.data) {
+      if (membership.role !== "owner") {
+        return NextResponse.json(
+          { error: "Only workspace owners can reset workspace widgets" },
+          { status: 403 }
+        );
+      }
       const { error: delErr } = await supabase
         .from("dashboard_widgets")
         .delete()
@@ -293,15 +335,15 @@ export async function PATCH(request: Request) {
       return NextResponse.json({ widgets: inserted ?? [] });
     }
 
-    // Batch reorder positions
-    const updates = parsed.data.orderedIds.map((id, index) =>
-      supabase
-        .from("dashboard_widgets")
-        .update({ position: index, updated_at: new Date().toISOString() })
-        .eq("id", id)
-        .eq("workspace_id", workspace.id)
-    );
-    await Promise.all(updates);
+    // Batch reorder positions via single-trip RPC
+    const { error: reorderErr } = await supabase.rpc("reorder_dashboard_widgets", {
+      p_workspace_id: workspace.id,
+      p_ordered_ids: parsed.data.orderedIds,
+    });
+    if (reorderErr) {
+      logger.error("Failed to reorder widgets", { error: reorderErr.message });
+      return NextResponse.json({ error: "Failed to reorder widgets" }, { status: 500 });
+    }
 
     return NextResponse.json({ ok: true });
   } catch (err) {

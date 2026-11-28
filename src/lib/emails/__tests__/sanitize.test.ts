@@ -1,5 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { decodeHtmlEntities, sanitizeEmailHtml } from "../sanitize";
+import {
+  decodeHtmlEntities,
+  sanitizeEmailHtml,
+  stripLightBackgroundsForDarkMode,
+} from "../sanitize";
 
 describe("sanitizeEmailHtml", () => {
   it("strips script, style, iframe, and event handlers", () => {
@@ -45,5 +49,37 @@ describe("sanitizeEmailHtml", () => {
     expect(decodeHtmlEntities("Alice &amp; Bob &lt;team@kogsync.com&gt;")).toBe(
       "Alice & Bob <team@kogsync.com>"
     );
+  });
+});
+
+describe("stripLightBackgroundsForDarkMode", () => {
+  it("strips white and light-gray backgrounds while preserving dark and colored buttons", () => {
+    const html = `
+      <style>
+        .wrapper { background-color: #ffffff !important; padding: 16px; }
+        .cta { background-color: #000000; color: #ffffff; }
+      </style>
+      <table bgcolor="#ffffff" style="background-color: #ffffff; width: 100%">
+        <tr>
+          <td bgcolor="white" style="background: rgb(250, 250, 250); padding: 24px">
+            <div style="background-color: #f4f4f5">Hello</div>
+            <a href="https://vercel.com" style="background-color: #000000; color: #ffffff">Deploy project</a>
+            <a href="https://kogsync.com" style="background-color: #16a34a; color: #ffffff">Open</a>
+          </td>
+        </tr>
+      </table>
+    `;
+
+    const result = stripLightBackgroundsForDarkMode(html);
+    expect(result).toContain(".wrapper { background-color: transparent; padding: 16px; }");
+    expect(result).toContain(".cta { background-color: #000000; color: #ffffff; }");
+    expect(result).not.toContain('bgcolor="#ffffff"');
+    expect(result).not.toContain('bgcolor="white"');
+    expect(result).not.toContain("rgb(250, 250, 250)");
+    expect(result).not.toContain("#f4f4f5");
+    expect(result).toContain('style="width: 100%"');
+    expect(result).toContain('style="padding: 24px"');
+    expect(result).toContain('style="background-color: #000000; color: #ffffff"');
+    expect(result).toContain('style="background-color: #16a34a; color: #ffffff"');
   });
 });

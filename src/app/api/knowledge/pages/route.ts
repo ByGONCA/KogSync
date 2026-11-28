@@ -3,13 +3,29 @@ import { z } from "zod";
 import { createClient } from "@/lib/supabase/server";
 import { getCurrentUserWorkspace } from "@/lib/workspace";
 import { logger } from "@/lib/logger";
-import { verifySameOrigin } from "@/lib/security";
+import { checkDistributedRateLimit, verifySameOrigin } from "@/lib/security";
+import {
+  extractPlainExcerpt,
+  getUtf8ByteLength,
+  hasForbiddenDataUri,
+  PAGE_CONTENT_MAX_BYTES,
+} from "@/lib/knowledge/page-blocks";
 
 const CreatePageSchema = z.object({
+  id: z.string().uuid().optional(),
   title: z.string().trim().min(1).max(160),
   folderId: z.string().uuid().nullable().optional(),
   excerpt: z.string().trim().max(600).optional(),
-  content: z.string().max(150000).optional(),
+  content: z
+    .string()
+    .max(PAGE_CONTENT_MAX_BYTES)
+    .refine((val) => getUtf8ByteLength(val) <= PAGE_CONTENT_MAX_BYTES, {
+      message: "Page content exceeds maximum size limit",
+    })
+    .refine((val) => !hasForbiddenDataUri(val), {
+      message: "Embedded base64/data URIs are not permitted",
+    })
+    .optional(),
 });
 
 export async function POST(req: Request) {
@@ -17,11 +33,23 @@ export async function POST(req: Request) {
     if (!verifySameOrigin(req)) {
       return NextResponse.json({ error: "Forbidden" }, { status: 403 });
     }
-    const { workspace, error: wsError } = await getCurrentUserWorkspace();
-    if (!workspace) {
+    const { workspace, membership, error: wsError } = await getCurrentUserWorkspace();
+    if (!workspace || !membership) {
       return NextResponse.json(
         { error: wsError || "Workspace not found" },
         { status: wsError === "Unauthorized" ? 401 : 404 }
+      );
+    }
+
+    const rate = await checkDistributedRateLimit(
+      `knowledge-write:${workspace.id}:${membership.user_id}`,
+      60,
+      15 * 60 * 1000
+    );
+    if (!rate.allowed) {
+      return NextResponse.json(
+        { error: `Too many requests. Try again in ${rate.retryAfterSeconds}s.` },
+        { status: 429, headers: { "Retry-After": String(rate.retryAfterSeconds) } }
       );
     }
 
@@ -31,14 +59,17 @@ export async function POST(req: Request) {
       return NextResponse.json({ error: "Invalid page payload" }, { status: 400 });
     }
 
+    const content =
+      parsed.data.content ??
+      `# ${parsed.data.title}\n\nWorkspace page ready for notes and documentation.`;
     const excerpt =
-      parsed.data.excerpt ?? "Workspace page ready for notes and documentation.";
-    const content = parsed.data.content ?? `# ${parsed.data.title}\n\n${excerpt}`;
+      parsed.data.excerpt ?? extractPlainExcerpt(content, 240);
 
     const supabase = await createClient();
     const { data, error } = await supabase
       .from("knowledge_pages")
       .insert({
+        ...(parsed.data.id ? { id: parsed.data.id } : {}),
         workspace_id: workspace.id,
         title: parsed.data.title,
         folder_id: parsed.data.folderId ?? null,

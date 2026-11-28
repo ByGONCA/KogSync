@@ -368,7 +368,8 @@ export async function POST(req: Request) {
     const rate = await checkDistributedRateLimit(
       `emails-send:${workspace.id}`,
       30,
-      15 * 60 * 1000
+      15 * 60 * 1000,
+      { failClosedInProd: true }
     );
     if (!rate.allowed) {
       return NextResponse.json(

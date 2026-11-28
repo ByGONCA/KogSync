@@ -189,11 +189,23 @@ async function persistTurn(params: {
 
 export async function GET() {
   try {
-    const { workspace, error: wsError } = await getCurrentUserWorkspace();
-    if (!workspace) {
+    const { workspace, membership, error: wsError } = await getCurrentUserWorkspace();
+    if (!workspace || !membership) {
       return NextResponse.json(
         { error: wsError || "Workspace not found" },
         { status: wsError === "Unauthorized" ? 401 : 404 }
+      );
+    }
+
+    const rate = await checkDistributedRateLimit(
+      `ai-threads-read:${workspace.id}:${membership.user_id}`,
+      60,
+      60 * 1000
+    );
+    if (!rate.allowed) {
+      return NextResponse.json(
+        { error: `Too many requests. Try again in ${rate.retryAfterSeconds}s.` },
+        { status: 429, headers: { "Retry-After": String(rate.retryAfterSeconds) } }
       );
     }
 
@@ -266,7 +278,8 @@ export async function POST(req: Request) {
     const rate = await checkDistributedRateLimit(
       `ai-threads:${workspace.id}:${membership.user_id}`,
       30,
-      60 * 1000
+      60 * 1000,
+      { failClosedInProd: true }
     );
     if (!rate.allowed) {
       return NextResponse.json(

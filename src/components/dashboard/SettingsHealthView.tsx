@@ -3,6 +3,7 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
+import { FastSpinner, ShimmerSkeleton, TabTransition, TextShimmer } from "@/components/motion";
 import {
   AlertCircle,
   ArrowLeft,
@@ -51,6 +52,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { useTheme } from "@/components/theme/ThemeProvider";
+import { safeHttpsUrl } from "@/lib/url";
 import { logoutAction } from "@/lib/auth/actions";
 import { AVATAR_PRESETS, getAvatarGradient } from "@/lib/avatar-presets";
 import { formatMicrocreditsAsCredits } from "@/lib/ai/pricing";
@@ -448,7 +450,7 @@ function SettingsSelectMenu({
       {open && (
         <div
           role="listbox"
-          className={`glass-popover absolute top-full mt-1.5 min-w-full w-64 rounded-xl border shadow-2xl z-50 overflow-hidden ${
+          className={`kogsync-popover-enter glass-popover absolute top-full mt-1.5 min-w-full w-64 rounded-xl border shadow-2xl z-50 overflow-hidden ${
             align === "right" ? "right-0" : "left-0"
           }`}
         >
@@ -477,7 +479,7 @@ export function SettingsHealthView({
   onUserUpdated,
   onWorkspaceUpdated,
 }: SettingsHealthViewProps) {
-  const { theme, toggleTheme, setDensity: setAppDensity } = useTheme();
+  const { theme, toggleTheme, setDensity: setAppDensity, setReduceMotion: setAppReduceMotion } = useTheme();
   const pathname = usePathname();
   const activeSection = settingsSectionFromPath(pathname);
   const [searchQuery, setSearchQuery] = useState("");
@@ -1182,7 +1184,11 @@ export function SettingsHealthView({
       if (!res.ok || !body.authUrl) {
         throw new Error(body.error || "Failed to start OAuth connection.");
       }
-      window.location.href = body.authUrl;
+      const safeAuthUrl = safeHttpsUrl(body.authUrl);
+      if (!safeAuthUrl) {
+        throw new Error("Invalid OAuth authorization URL.");
+      }
+      window.location.href = safeAuthUrl;
     } catch (err) {
       setSaveError(err instanceof Error ? err.message : "Failed to start OAuth connection.");
     }
@@ -1697,14 +1703,14 @@ export function SettingsHealthView({
           role="dialog"
           aria-modal="true"
           aria-label="Settings navigation"
-          className="fixed inset-0 z-40 flex bg-black/60 md:hidden"
+          className="kogsync-scrim-enter fixed inset-0 z-40 flex bg-black/60 md:hidden"
           onClick={() => setMobileNavOpen(false)}
           onKeyDown={(e) => {
             if (e.key === "Escape") setMobileNavOpen(false);
           }}
         >
           <aside
-            className="h-full w-64 border-r border-border-subtle bg-canvas"
+            className="kogsync-drawer-enter h-full w-64 border-r border-border-subtle bg-canvas"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex items-center justify-end px-3 pt-2">
@@ -1726,7 +1732,7 @@ export function SettingsHealthView({
       <div className="flex flex-1 min-w-0 h-full p-2 md:p-2.5 md:pl-0">
         <main
           ref={mainScrollRef}
-          className="relative flex flex-1 flex-col min-w-0 h-full rounded-[14px] border border-border-subtle bg-surface/40 dark:bg-white/[0.018] overflow-y-auto overflow-x-hidden"
+          className="kogsync-smooth-scroll relative flex flex-1 flex-col min-w-0 h-full rounded-[14px] border border-border-subtle bg-surface/40 dark:bg-white/[0.018] overflow-y-auto overflow-x-hidden"
         >
           {/* Mobile Header Bar */}
           <div className="flex items-center justify-between border-b border-white/[0.06] px-4 py-3 md:hidden">
@@ -1770,6 +1776,7 @@ export function SettingsHealthView({
             )}
 
             {/* 1. PROFILE */}
+            <TabTransition transitionKey={activeSection} className="space-y-8">
             {activeSection === "profile" && (
               <div className="space-y-8">
                 <div className="flex items-start justify-between gap-4">
@@ -2126,6 +2133,7 @@ export function SettingsHealthView({
                         onChange={() => {
                           const next = !reduceMotion;
                           setReduceMotion(next);
+                          setAppReduceMotion(next);
                           void persistProfilePatch(
                             {
                               preferences: {
@@ -3831,7 +3839,7 @@ export function SettingsHealthView({
                         className="space-y-3 scroll-mt-16"
                       >
                         <h3 className="text-xs font-semibold text-fg-default">{category}</h3>
-                        <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3">
+                        <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 items-start gap-3">
                           {items.map((app) => {
                             const keyInfo = app.isAiProvider ? aiProviderKeys[app.id] : undefined;
                             const conn = !app.isAiProvider ? workspaceIntegrations[app.id] : undefined;
@@ -4343,6 +4351,7 @@ export function SettingsHealthView({
                 </section>
               </div>
             )}
+            </TabTransition>
           </div>
         </main>
       </div>
