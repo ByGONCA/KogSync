@@ -15,6 +15,10 @@ export interface KnowledgePage {
   starred: boolean;
   excerpt: string;
   content?: string;
+  visibility?: "workspace" | "owner_only";
+  aiIndexable?: boolean;
+  verifiedAt?: string | null;
+  verifiedUntil?: string | null;
 }
 
 export type KnowledgeLocation =

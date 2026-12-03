@@ -4,12 +4,21 @@ import type { WhiteboardData } from "./types";
 const SAFE_IMAGE_SRC_REGEX =
   /^(https:\/\/[^\s"'<>]+|data:image\/(png|jpeg|jpg|webp|gif);base64,[A-Za-z0-9+/=]+)$/i;
 
-const ColorStringSchema = z.string().trim().min(1).max(32);
+const SAFE_COLOR_REGEX =
+  /^(transparent|#[0-9a-f]{3,8}|rgba?\(\s*\d{1,3}\s*,\s*\d{1,3}\s*,\s*\d{1,3}(?:\s*,\s*(?:0|1|0?\.\d+))?\s*\))$/i;
+
+const ColorStringSchema = z
+  .string()
+  .trim()
+  .min(1)
+  .max(48)
+  .regex(SAFE_COLOR_REGEX, "Invalid color format");
 
 const BaseElementFields = {
   id: z.string().min(1).max(80),
   zIndex: z.number().int().min(-10000).max(100000),
   locked: z.boolean().optional(),
+  votes: z.array(z.string().uuid()).max(50).optional(),
 };
 
 const FrameElementSchema = z.object({
@@ -114,6 +123,12 @@ const CardElementSchema = z.object({
   subtitle: z.string().max(400),
   status: z.string().max(40).optional(),
   statusTone: z.enum(["success", "info", "warning", "neutral"]).optional(),
+  linkedObject: z
+    .object({
+      kind: z.enum(["task", "page", "calendar"]),
+      id: z.string().uuid(),
+    })
+    .optional(),
 });
 
 const ImageElementSchema = z.object({

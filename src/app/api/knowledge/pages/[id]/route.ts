@@ -18,6 +18,8 @@ const UpdatePageSchema = z.object({
   title: z.string().trim().min(1).max(160).optional(),
   folderId: z.string().uuid().nullable().optional(),
   starred: z.boolean().optional(),
+  visibility: z.enum(["workspace", "owner_only"]).optional(),
+  aiIndexable: z.boolean().optional(),
   excerpt: z.string().trim().max(600).optional(),
   content: z
     .string()
@@ -62,12 +64,17 @@ export async function GET(
     }
 
     const supabase = await createClient();
-    const { data, error } = await supabase
+    let getQuery = supabase
       .from("knowledge_pages")
-      .select("id, title, folder_id, excerpt, content, starred, updated_at")
+      .select(
+        "id, title, folder_id, excerpt, content, starred, visibility, ai_indexable, verified_at, verified_by, verified_until, created_by, updated_at"
+      )
       .eq("id", id)
-      .eq("workspace_id", workspace.id)
-      .single();
+      .eq("workspace_id", workspace.id);
+    if (membership.role !== "owner") {
+      getQuery = getQuery.or(`visibility.eq.workspace,created_by.eq.${membership.user_id}`);
+    }
+    const { data, error } = await getQuery.maybeSingle();
 
     if (error || !data) {
       return NextResponse.json({ error: "Page not found" }, { status: 404 });
@@ -122,15 +129,32 @@ export async function PATCH(
     }
 
     const supabase = await createClient();
-    const { data: existing, error: fetchError } = await supabase
+    let fetchQuery = supabase
       .from("knowledge_pages")
-      .select("id, title, folder_id, excerpt, content, starred, updated_at")
+      .select(
+        "id, title, folder_id, excerpt, content, starred, visibility, ai_indexable, verified_at, verified_by, verified_until, created_by, updated_at"
+      )
       .eq("id", id)
-      .eq("workspace_id", workspace.id)
-      .single();
+      .eq("workspace_id", workspace.id);
+    if (membership.role !== "owner") {
+      fetchQuery = fetchQuery.or(`visibility.eq.workspace,created_by.eq.${membership.user_id}`);
+    }
+    const { data: existing, error: fetchError } = await fetchQuery.maybeSingle();
 
     if (fetchError || !existing) {
       return NextResponse.json({ error: "Page not found" }, { status: 404 });
+    }
+
+    const canManageGovernance =
+      membership.role === "owner" || existing.created_by === membership.user_id;
+    if (
+      !canManageGovernance &&
+      (parsed.data.visibility !== undefined || parsed.data.aiIndexable !== undefined)
+    ) {
+      return NextResponse.json(
+        { error: "Only the page creator or workspace owner can change visibility or AI access" },
+        { status: 403 }
+      );
     }
 
     const nextTitle = parsed.data.title ?? existing.title;
@@ -138,6 +162,10 @@ export async function PATCH(
       parsed.data.folderId !== undefined ? parsed.data.folderId : existing.folder_id;
     const nextStarred =
       parsed.data.starred !== undefined ? parsed.data.starred : existing.starred;
+    const nextVisibility =
+      parsed.data.visibility !== undefined ? parsed.data.visibility : existing.visibility;
+    const nextAiIndexable =
+      parsed.data.aiIndexable !== undefined ? parsed.data.aiIndexable : existing.ai_indexable;
     const nextContent =
       parsed.data.content !== undefined ? parsed.data.content : existing.content;
     const nextExcerpt =
@@ -152,12 +180,22 @@ export async function PATCH(
         existing.title,
         existing.folder_id,
         existing.starred,
+        existing.visibility,
+        existing.ai_indexable,
         existing.excerpt,
         existing.content,
       ])
     );
     const nextHash = computeContentHash(
-      JSON.stringify([nextTitle, nextFolderId, nextStarred, nextExcerpt, nextContent])
+      JSON.stringify([
+        nextTitle,
+        nextFolderId,
+        nextStarred,
+        nextVisibility,
+        nextAiIndexable,
+        nextExcerpt,
+        nextContent,
+      ])
     );
 
     if (prevHash === nextHash) {
@@ -170,13 +208,17 @@ export async function PATCH(
         ...(nextTitle !== existing.title ? { title: nextTitle } : {}),
         ...(nextFolderId !== existing.folder_id ? { folder_id: nextFolderId } : {}),
         ...(nextStarred !== existing.starred ? { starred: nextStarred } : {}),
+        ...(nextVisibility !== existing.visibility ? { visibility: nextVisibility } : {}),
+        ...(nextAiIndexable !== existing.ai_indexable ? { ai_indexable: nextAiIndexable } : {}),
         ...(nextExcerpt !== existing.excerpt ? { excerpt: nextExcerpt } : {}),
         ...(nextContent !== existing.content ? { content: nextContent } : {}),
         updated_at: new Date().toISOString(),
       })
       .eq("id", id)
       .eq("workspace_id", workspace.id)
-      .select("id, title, folder_id, excerpt, content, starred, updated_at")
+      .select(
+        "id, title, folder_id, excerpt, content, starred, visibility, ai_indexable, verified_at, verified_by, verified_until, created_by, updated_at"
+      )
       .single();
 
     if (error || !data) {

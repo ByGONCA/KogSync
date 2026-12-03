@@ -121,11 +121,18 @@ export type CurveStyle = "straight" | "curved" | "elbow";
 export type ArrowEndStyle = "arrow" | "none" | "dot";
 export type CardType = "Note" | "Task" | "Metric" | "Spec" | "Contact";
 export type CardStatusTone = "success" | "info" | "warning" | "neutral";
+export type LinkedObjectKind = "task" | "page" | "calendar";
+
+export interface LinkedWorkspaceObject {
+  kind: LinkedObjectKind;
+  id: string;
+}
 
 interface BaseElement {
   id: string;
   zIndex: number;
   locked?: boolean;
+  votes?: string[];
 }
 
 export interface FrameElement extends BaseElement {
@@ -220,6 +227,7 @@ export interface CardElement extends BaseElement {
   subtitle: string;
   status?: string;
   statusTone?: CardStatusTone;
+  linkedObject?: LinkedWorkspaceObject;
 }
 
 export interface ImageElement extends BaseElement {

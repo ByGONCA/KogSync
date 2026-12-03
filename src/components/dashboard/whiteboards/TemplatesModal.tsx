@@ -55,15 +55,16 @@ export function TemplatesModal({
                     className="h-full w-full"
                   />
                 ) : (
-                  <div
-                    className="flex h-full w-full items-center justify-center bg-white/85 dark:bg-zinc-950/80"
-                    style={{
-                      backgroundImage:
-                        "radial-gradient(circle, rgba(148,163,184,0.35) 1px, transparent 1px)",
-                      backgroundSize: "12px 12px",
-                    }}
-                  >
-                    <div className="flex h-9 w-9 items-center justify-center rounded-full border border-border-subtle bg-surface text-fg-muted group-hover:text-fg-default">
+                  <div className="relative flex h-full w-full items-center justify-center bg-slate-50 dark:bg-zinc-950">
+                    <svg className="pointer-events-none absolute inset-0 h-full w-full" aria-hidden="true">
+                      <defs>
+                        <pattern id="tpl-blank-dots" width={14} height={14} patternUnits="userSpaceOnUse">
+                          <circle cx={7} cy={7} r={0.85} fill="rgba(148,163,184,0.35)" />
+                        </pattern>
+                      </defs>
+                      <rect width="100%" height="100%" fill="url(#tpl-blank-dots)" />
+                    </svg>
+                    <div className="relative z-10 flex h-9 w-9 items-center justify-center rounded-full border border-border-subtle bg-surface text-fg-muted group-hover:text-fg-default">
                       <Plus className="h-4 w-4" strokeWidth={1.75} />
                     </div>
                   </div>

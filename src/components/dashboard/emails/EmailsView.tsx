@@ -3,12 +3,16 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import {
+  AlarmClock,
   AlertCircle,
   Archive,
   Check,
   CheckCircle2,
+  CheckSquare,
   ChevronDown,
   ExternalLink,
+  FileEdit,
+  FileText,
   Forward,
   Loader2,
   Mail,
@@ -26,6 +30,7 @@ import {
   Star,
   Trash2,
   Unplug,
+  UserCheck,
   X,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -39,6 +44,12 @@ import {
 import { useTheme } from "@/components/theme/ThemeProvider";
 import { stripLightBackgroundsForDarkMode } from "@/lib/emails/sanitize";
 import { safeHttpUrl, safeHttpsUrl } from "@/lib/url";
+import {
+  ContactContextDrawer,
+  FollowupsModal,
+  SharedDraftsDrawer,
+  ThreadConvertModal,
+} from "./EmailStage4Panels";
 import type {
   EmailActionType,
   EmailFeedResponse,
@@ -387,6 +398,20 @@ export function EmailsView() {
 
   const [connectingProvider, setConnectingProvider] = useState<EmailProviderId | null>(null);
   const [disconnectingProvider, setDisconnectingProvider] = useState<EmailProviderId | null>(null);
+
+  // Stage 4 state
+  const [convertMode, setConvertMode] = useState<"task" | "page" | null>(null);
+  const [sharedDraftsOpen, setSharedDraftsOpen] = useState(false);
+  const [followupsOpen, setFollowupsOpen] = useState(false);
+  const [contactContextOpen, setContactContextOpen] = useState(false);
+  const [savingSharedDraft, setSavingSharedDraft] = useState(false);
+  const [stage4Notice, setStage4Notice] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!stage4Notice) return;
+    const timer = window.setTimeout(() => setStage4Notice(null), 4000);
+    return () => window.clearTimeout(timer);
+  }, [stage4Notice]);
 
   const sentinelRef = useRef<HTMLDivElement | null>(null);
   const filtersRef = useRef<HTMLDivElement | null>(null);
@@ -1715,6 +1740,39 @@ export function EmailsView() {
                   </button>
                   <button
                     type="button"
+                    aria-label="Snooze or schedule follow-up"
+                    title="Snooze & Follow-Up"
+                    onClick={() => setFollowupsOpen(true)}
+                    className="rounded-lg p-1.5 text-fg-muted hover:bg-elevated hover:text-fg-default cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-primary"
+                  >
+                    <AlarmClock className="h-4 w-4" />
+                  </button>
+                  <button
+                    type="button"
+                    aria-label="Open shared drafts"
+                    title="Shared Drafts & Approvals"
+                    onClick={() => setSharedDraftsOpen(true)}
+                    className="rounded-lg p-1.5 text-fg-muted hover:bg-elevated hover:text-fg-default cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-primary"
+                  >
+                    <FileEdit className="h-4 w-4" />
+                  </button>
+                  <button
+                    type="button"
+                    aria-label="Toggle contact context"
+                    aria-pressed={contactContextOpen}
+                    disabled={!selectedThread.fromEmail}
+                    title={selectedThread.fromEmail ? "Contact & Company Context" : "No sender email available"}
+                    onClick={() => setContactContextOpen((v) => !v)}
+                    className={`rounded-lg p-1.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-primary disabled:opacity-40 disabled:cursor-not-allowed ${
+                      contactContextOpen
+                        ? "bg-brand-primary/15 text-brand-primary cursor-pointer"
+                        : "text-fg-muted hover:bg-elevated hover:text-fg-default cursor-pointer"
+                    }`}
+                  >
+                    <UserCheck className="h-4 w-4" />
+                  </button>
+                  <button
+                    type="button"
                     aria-label="Move conversation to trash"
                     title="Move to Trash"
                     onClick={() => void performAction(selectedThread, "trash")}
@@ -1908,6 +1966,24 @@ export function EmailsView() {
                           <Forward className="h-3.5 w-3.5" />
                           <span>Forward</span>
                         </Button>
+                        <Button
+                          type="button"
+                          variant="secondary"
+                          size="sm"
+                          onClick={() => setConvertMode("task")}
+                        >
+                          <CheckSquare className="h-3.5 w-3.5" />
+                          <span>To Task</span>
+                        </Button>
+                        <Button
+                          type="button"
+                          variant="secondary"
+                          size="sm"
+                          onClick={() => setConvertMode("page")}
+                        >
+                          <FileText className="h-3.5 w-3.5" />
+                          <span>To Page</span>
+                        </Button>
                         {safeHttpUrl(selectedThread.webUrl) && (
                           <a
                             href={safeHttpUrl(selectedThread.webUrl)!}
@@ -2052,6 +2128,58 @@ export function EmailsView() {
                         </Button>
                         <Button
                           type="button"
+                          variant="secondary"
+                          size="sm"
+                          disabled={savingSharedDraft || !replyDraft.trim() || !replyToInput.trim()}
+                          onClick={async () => {
+                            setSavingSharedDraft(true);
+                            try {
+                              const toAddresses = replyToInput
+                                .split(",")
+                                .map((s) => s.trim())
+                                .filter(Boolean);
+                              const res = await fetch("/api/emails/drafts", {
+                                method: "POST",
+                                headers: { "Content-Type": "application/json" },
+                                body: JSON.stringify({
+                                  provider: selectedThread.provider,
+                                  threadId: selectedThread.id,
+                                  toAddresses,
+                                  subject: `Re: ${selectedThread.subject}`.slice(0, 300),
+                                  bodyText: replyDraft.trim(),
+                                  requestApproval: true,
+                                }),
+                              });
+                              const data = await res.json().catch(() => ({}));
+                              if (!res.ok) {
+                                setStage4Notice(
+                                  typeof data.error === "string"
+                                    ? data.error
+                                    : "Failed to save shared draft."
+                                );
+                                return;
+                              }
+                              setStage4Notice("Saved as Shared Draft (pending approval).");
+                              setReplyMode(null);
+                              setReplyDraft("");
+                            } catch {
+                              setStage4Notice("Failed to save shared draft.");
+                            } finally {
+                              setSavingSharedDraft(false);
+                            }
+                          }}
+                        >
+                          {savingSharedDraft ? (
+                            <span className="inline-flex items-center gap-1.5">
+                              <FastSpinner className="h-3.5 w-3.5" />
+                              Saving...
+                            </span>
+                          ) : (
+                            "Save Shared Draft"
+                          )}
+                        </Button>
+                        <Button
+                          type="button"
                           variant="primary"
                           size="sm"
                           disabled={sendingReply || !replyDraft.trim() || !replyToInput.trim()}
@@ -2060,7 +2188,7 @@ export function EmailsView() {
                           }
                         >
                           {sendingReply ? (
-                            <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                            <FastSpinner className="h-3.5 w-3.5" />
                           ) : (
                             <Send className="h-3.5 w-3.5" />
                           )}
@@ -2200,6 +2328,53 @@ export function EmailsView() {
               </Button>
             </div>
           </form>
+        </div>
+      )}
+
+      {stage4Notice && (
+        <div
+          role="status"
+          aria-live="polite"
+          className="fixed bottom-4 right-4 z-40 flex items-center gap-2 rounded-xl border border-border-subtle bg-surface px-3.5 py-2 text-xs text-fg-default shadow-lg"
+        >
+          <span>{stage4Notice}</span>
+          <button
+            type="button"
+            aria-label="Dismiss notice"
+            onClick={() => setStage4Notice(null)}
+            className="rounded p-0.5 hover:bg-elevated focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-primary"
+          >
+            <X className="h-3.5 w-3.5" />
+          </button>
+        </div>
+      )}
+
+      <ThreadConvertModal
+        mode={convertMode}
+        thread={selectedThread}
+        messages={selectedDetailMessages ?? []}
+        onClose={() => setConvertMode(null)}
+        onSuccess={(msg) => setStage4Notice(msg)}
+      />
+
+      <SharedDraftsDrawer
+        open={sharedDraftsOpen}
+        onClose={() => setSharedDraftsOpen(false)}
+      />
+
+      <FollowupsModal
+        open={followupsOpen}
+        thread={selectedThread}
+        onClose={() => setFollowupsOpen(false)}
+      />
+
+      {contactContextOpen && selectedThread?.fromEmail && (
+        <div className="fixed right-4 top-20 z-40 h-[calc(100vh-6rem)] overflow-hidden rounded-2xl border border-border-subtle shadow-2xl">
+          <ContactContextDrawer
+            email={selectedThread.fromEmail}
+            open={contactContextOpen}
+            onClose={() => setContactContextOpen(false)}
+          />
         </div>
       )}
     </div>

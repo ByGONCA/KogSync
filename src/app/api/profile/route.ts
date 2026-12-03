@@ -65,6 +65,17 @@ const UpdateProfileSchema = z.object({
       finance: z.boolean().optional(),
     })
     .optional(),
+  whiteboard_preferences: z
+    .object({
+      gridStyle: z.enum(["dots", "lines", "cross", "none"]).optional(),
+      gridSize: z.enum(["compact", "normal", "spacious"]).optional(),
+      gridOpacity: z.enum(["subtle", "medium", "strong"]).optional(),
+      canvasBackground: z.enum(["auto", "paper", "warm", "slate", "obsidian"]).optional(),
+      showMinimap: z.boolean().optional(),
+      dockCompact: z.boolean().optional(),
+      snapToGrid: z.boolean().optional(),
+    })
+    .optional(),
   ai_preferences: z
     .object({
       default_agent: z.enum(["core", "researcher", "summarizer", "architect"]).optional(),
@@ -192,6 +203,14 @@ export async function PATCH(req: Request) {
             sidebar_sections: {
               ...((existing.sidebar_sections as Record<string, unknown>) ?? {}),
               ...patch.sidebar_sections,
+            },
+          }
+        : {}),
+      ...(patch.whiteboard_preferences
+        ? {
+            whiteboard_preferences: {
+              ...((existing.whiteboard_preferences as Record<string, unknown>) ?? {}),
+              ...patch.whiteboard_preferences,
             },
           }
         : {}),

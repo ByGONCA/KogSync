@@ -27,7 +27,6 @@ import {
   Minus,
   Plus,
   Quote,
-  RefreshCw,
   StickyNote,
   Table2,
   Trash2,
@@ -56,8 +55,11 @@ import {
   type PageBlock,
   type PageBlockType,
 } from "@/lib/knowledge/page-blocks";
+import { FastSpinner } from "@/components/motion";
 import type { KnowledgePage } from "./types";
 import { PageWidgetBlock } from "./PageWidgetBlock";
+import { PageDatabaseBlock } from "./PageDatabaseBlock";
+import { PageGovernanceBar } from "./PageGovernanceBar";
 
 interface PageBlockEditorProps {
   page: KnowledgePage;
@@ -67,6 +69,11 @@ interface PageBlockEditorProps {
     pageId: string,
     updates: { title?: string; content?: string; excerpt?: string }
   ) => Promise<{ ok: boolean; error?: string }>;
+  onUpdatePageMeta?: (patch: {
+    visibility?: "workspace" | "owner_only";
+    verifiedAt?: string | null;
+    verifiedUntil?: string | null;
+  }) => void;
 }
 
 interface SlashCommandItem {
@@ -196,6 +203,15 @@ const SLASH_COMMANDS: SlashCommandItem[] = [
     keywords: "table grid rows columns",
     icon: Table2,
     create: () => createDefaultBlock("table"),
+  },
+  {
+    id: "database",
+    label: "Database",
+    description: "Table, Board, and Calendar views",
+    category: "Structured",
+    keywords: "database db tracker board calendar table",
+    icon: Table2,
+    create: () => createDefaultBlock("database"),
   },
   {
     id: "bookmark",
@@ -408,6 +424,7 @@ export function PageBlockEditor({
   allPages,
   onNavigatePage,
   onSavePage,
+  onUpdatePageMeta,
 }: PageBlockEditorProps) {
   const initialContent =
     page.content ?? `# ${page.title}\n\n${page.excerpt || ""}`.trim();
@@ -887,17 +904,25 @@ export function PageBlockEditor({
             {isNearLimit && (
               <>
                 <span>·</span>
-                <span className={isOverLimit ? "text-status-error font-semibold" : "text-amber-400"}>
+                <span className={isOverLimit ? "text-status-error font-semibold" : "text-amber-600 dark:text-amber-400"}>
                   {Math.round(contentBytes / 1024)} / {Math.round(PAGE_CONTENT_MAX_BYTES / 1024)} KB
                 </span>
               </>
             )}
           </div>
 
+          <PageGovernanceBar
+            pageId={page.id}
+            visibility={page.visibility ?? "workspace"}
+            verifiedAt={page.verifiedAt ?? null}
+            verifiedUntil={page.verifiedUntil ?? null}
+            onMetaUpdated={(patch) => onUpdatePageMeta?.(patch)}
+          />
+
           <div className="flex items-center gap-2">
             {saveStatus === "saving" && (
               <span className="inline-flex items-center gap-1.5 text-xs text-fg-muted">
-                <RefreshCw strokeWidth={1.5} className="h-3 w-3 animate-spin" />
+                <FastSpinner className="h-3 w-3" />
                 Saving…
               </span>
             )}
@@ -941,7 +966,10 @@ export function PageBlockEditor({
         />
 
         {pasteWarning && (
-          <div className="flex items-center gap-2 rounded-lg border border-amber-500/35 bg-amber-500/10 px-3 py-2 text-xs text-amber-300">
+          <div
+            role="alert"
+            className="flex items-center gap-2 rounded-lg border border-amber-500/35 bg-amber-500/10 px-3 py-2 text-xs text-amber-700 dark:text-amber-300"
+          >
             <AlertTriangle strokeWidth={1.5} className="h-4 w-4 shrink-0" />
             <span>{pasteWarning}</span>
           </div>
@@ -1536,6 +1564,23 @@ export function PageBlockEditor({
                   </div>
                 )}
 
+                {block.type === "database" && (
+                  <div className="my-2">
+                    <PageDatabaseBlock
+                      databaseId={block.databaseId}
+                      title={block.title}
+                      pageId={page.id}
+                      onDatabaseCreated={(dbId, dbTitle) =>
+                        updateBlock(block.id, (b) =>
+                          b.type === "database"
+                            ? { ...b, databaseId: dbId, title: dbTitle }
+                            : b
+                        )
+                      }
+                    />
+                  </div>
+                )}
+
                 {/* Slash Command Popover (zero-delay hover states per AGENTS.md) */}
                 {slashTargetId === block.id && (
                   <div className="absolute left-0 top-full z-40 mt-1 w-80 rounded-xl border border-border-strong bg-surface p-1.5 shadow-xl">
@@ -1545,6 +1590,7 @@ export function PageBlockEditor({
                         value={slashQuery}
                         onChange={(e) => setSlashQuery(e.target.value)}
                         placeholder="Filter blocks & widgets…"
+                        aria-label="Filter blocks and widgets"
                         className="w-full bg-transparent text-xs text-fg-default placeholder:text-fg-subtle focus:outline-none"
                       />
                       <button
@@ -1558,7 +1604,11 @@ export function PageBlockEditor({
                         Esc
                       </button>
                     </div>
-                    <div className="max-h-72 overflow-y-auto [contain:content] space-y-0.5">
+                    <div
+                      role="listbox"
+                      aria-label="Insert block"
+                      className="max-h-72 overflow-y-auto [contain:content] space-y-0.5"
+                    >
                       {filteredSlashCommands.length === 0 ? (
                         <p className="px-2 py-3 text-center text-xs text-fg-subtle">
                           No matching blocks or widgets

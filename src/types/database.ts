@@ -372,6 +372,245 @@ export type Database = {
           },
         ]
       }
+      email_drafts: {
+        Row: {
+          ai_indexable: boolean
+          approval_note: string
+          approved_at: string | null
+          approved_by: string | null
+          body_text: string
+          cc_addresses: string[]
+          created_at: string
+          created_by: string
+          id: string
+          provider: string
+          reviewer_id: string | null
+          sent_at: string | null
+          status: string
+          subject: string
+          thread_id: string | null
+          to_addresses: string[]
+          updated_at: string
+          visibility: string
+          workspace_id: string
+        }
+        Insert: {
+          ai_indexable?: boolean
+          approval_note?: string
+          approved_at?: string | null
+          approved_by?: string | null
+          body_text?: string
+          cc_addresses?: string[]
+          created_at?: string
+          created_by?: string
+          id?: string
+          provider: string
+          reviewer_id?: string | null
+          sent_at?: string | null
+          status?: string
+          subject: string
+          thread_id?: string | null
+          to_addresses?: string[]
+          updated_at?: string
+          visibility?: string
+          workspace_id: string
+        }
+        Update: {
+          ai_indexable?: boolean
+          approval_note?: string
+          approved_at?: string | null
+          approved_by?: string | null
+          body_text?: string
+          cc_addresses?: string[]
+          created_at?: string
+          created_by?: string
+          id?: string
+          provider?: string
+          reviewer_id?: string | null
+          sent_at?: string | null
+          status?: string
+          subject?: string
+          thread_id?: string | null
+          to_addresses?: string[]
+          updated_at?: string
+          visibility?: string
+          workspace_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "email_drafts_workspace_id_fkey"
+            columns: ["workspace_id"]
+            isOneToOne: false
+            referencedRelation: "workspaces"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      email_followups: {
+        Row: {
+          created_at: string
+          draft_id: string | null
+          id: string
+          kind: string
+          note: string
+          provider: string
+          remind_at: string
+          status: string
+          thread_id: string
+          thread_subject: string
+          updated_at: string
+          user_id: string
+          workspace_id: string
+        }
+        Insert: {
+          created_at?: string
+          draft_id?: string | null
+          id?: string
+          kind: string
+          note?: string
+          provider: string
+          remind_at: string
+          status?: string
+          thread_id: string
+          thread_subject?: string
+          updated_at?: string
+          user_id?: string
+          workspace_id: string
+        }
+        Update: {
+          created_at?: string
+          draft_id?: string | null
+          id?: string
+          kind?: string
+          note?: string
+          provider?: string
+          remind_at?: string
+          status?: string
+          thread_id?: string
+          thread_subject?: string
+          updated_at?: string
+          user_id?: string
+          workspace_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "email_followups_draft_id_fkey"
+            columns: ["draft_id"]
+            isOneToOne: false
+            referencedRelation: "email_drafts"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "email_followups_workspace_id_fkey"
+            columns: ["workspace_id"]
+            isOneToOne: false
+            referencedRelation: "workspaces"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      knowledge_database_rows: {
+        Row: {
+          cells: Json
+          created_at: string
+          created_by: string
+          database_id: string
+          id: string
+          position: number
+          updated_at: string
+          workspace_id: string
+        }
+        Insert: {
+          cells?: Json
+          created_at?: string
+          created_by?: string
+          database_id: string
+          id?: string
+          position?: number
+          updated_at?: string
+          workspace_id: string
+        }
+        Update: {
+          cells?: Json
+          created_at?: string
+          created_by?: string
+          database_id?: string
+          id?: string
+          position?: number
+          updated_at?: string
+          workspace_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "knowledge_database_rows_database_id_fkey"
+            columns: ["database_id"]
+            isOneToOne: false
+            referencedRelation: "knowledge_databases"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "knowledge_database_rows_workspace_id_fkey"
+            columns: ["workspace_id"]
+            isOneToOne: false
+            referencedRelation: "workspaces"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      knowledge_databases: {
+        Row: {
+          ai_indexable: boolean
+          columns: Json
+          created_at: string
+          created_by: string
+          default_view: string
+          id: string
+          page_id: string | null
+          title: string
+          updated_at: string
+          workspace_id: string
+        }
+        Insert: {
+          ai_indexable?: boolean
+          columns?: Json
+          created_at?: string
+          created_by?: string
+          default_view?: string
+          id?: string
+          page_id?: string | null
+          title: string
+          updated_at?: string
+          workspace_id: string
+        }
+        Update: {
+          ai_indexable?: boolean
+          columns?: Json
+          created_at?: string
+          created_by?: string
+          default_view?: string
+          id?: string
+          page_id?: string | null
+          title?: string
+          updated_at?: string
+          workspace_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "knowledge_databases_page_id_fkey"
+            columns: ["page_id"]
+            isOneToOne: false
+            referencedRelation: "knowledge_pages"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "knowledge_databases_workspace_id_fkey"
+            columns: ["workspace_id"]
+            isOneToOne: false
+            referencedRelation: "workspaces"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       knowledge_folders: {
         Row: {
           created_at: string
@@ -422,6 +661,7 @@ export type Database = {
       }
       knowledge_pages: {
         Row: {
+          ai_indexable: boolean
           content: string
           created_at: string
           created_by: string
@@ -431,9 +671,14 @@ export type Database = {
           starred: boolean
           title: string
           updated_at: string
+          verified_at: string | null
+          verified_by: string | null
+          verified_until: string | null
+          visibility: string
           workspace_id: string
         }
         Insert: {
+          ai_indexable?: boolean
           content?: string
           created_at?: string
           created_by?: string
@@ -443,9 +688,14 @@ export type Database = {
           starred?: boolean
           title: string
           updated_at?: string
+          verified_at?: string | null
+          verified_by?: string | null
+          verified_until?: string | null
+          visibility?: string
           workspace_id: string
         }
         Update: {
+          ai_indexable?: boolean
           content?: string
           created_at?: string
           created_by?: string
@@ -455,6 +705,10 @@ export type Database = {
           starred?: boolean
           title?: string
           updated_at?: string
+          verified_at?: string | null
+          verified_by?: string | null
+          verified_until?: string | null
+          visibility?: string
           workspace_id?: string
         }
         Relationships: [
@@ -518,6 +772,60 @@ export type Database = {
           },
         ]
       }
+      page_approvals: {
+        Row: {
+          created_at: string
+          decided_at: string | null
+          decision_note: string
+          id: string
+          page_id: string
+          requested_by: string
+          reviewer_id: string | null
+          status: string
+          updated_at: string
+          workspace_id: string
+        }
+        Insert: {
+          created_at?: string
+          decided_at?: string | null
+          decision_note?: string
+          id?: string
+          page_id: string
+          requested_by?: string
+          reviewer_id?: string | null
+          status?: string
+          updated_at?: string
+          workspace_id: string
+        }
+        Update: {
+          created_at?: string
+          decided_at?: string | null
+          decision_note?: string
+          id?: string
+          page_id?: string
+          requested_by?: string
+          reviewer_id?: string | null
+          status?: string
+          updated_at?: string
+          workspace_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "page_approvals_page_id_fkey"
+            columns: ["page_id"]
+            isOneToOne: false
+            referencedRelation: "knowledge_pages"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "page_approvals_workspace_id_fkey"
+            columns: ["workspace_id"]
+            isOneToOne: false
+            referencedRelation: "workspaces"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       rate_limit_buckets: {
         Row: {
           attempts: number
@@ -538,6 +846,127 @@ export type Database = {
           window_start?: string
         }
         Relationships: []
+      }
+      resource_share_links: {
+        Row: {
+          access_level: string
+          created_at: string
+          created_by: string
+          expires_at: string
+          id: string
+          label: string
+          last_accessed_at: string | null
+          resource_id: string
+          resource_type: string
+          revoked_at: string | null
+          token_hash: string
+          workspace_id: string
+        }
+        Insert: {
+          access_level?: string
+          created_at?: string
+          created_by?: string
+          expires_at: string
+          id?: string
+          label?: string
+          last_accessed_at?: string | null
+          resource_id: string
+          resource_type: string
+          revoked_at?: string | null
+          token_hash: string
+          workspace_id: string
+        }
+        Update: {
+          access_level?: string
+          created_at?: string
+          created_by?: string
+          expires_at?: string
+          id?: string
+          label?: string
+          last_accessed_at?: string | null
+          resource_id?: string
+          resource_type?: string
+          revoked_at?: string | null
+          token_hash?: string
+          workspace_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "resource_share_links_workspace_id_fkey"
+            columns: ["workspace_id"]
+            isOneToOne: false
+            referencedRelation: "workspaces"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      tasks: {
+        Row: {
+          ai_indexable: boolean
+          assignee_id: string | null
+          completed_at: string | null
+          created_at: string
+          created_by: string
+          description: string
+          due_at: string | null
+          id: string
+          priority: string
+          source_id: string | null
+          source_type: string
+          status: string
+          tags: string[]
+          title: string
+          updated_at: string
+          visibility: string
+          workspace_id: string
+        }
+        Insert: {
+          ai_indexable?: boolean
+          assignee_id?: string | null
+          completed_at?: string | null
+          created_at?: string
+          created_by: string
+          description?: string
+          due_at?: string | null
+          id?: string
+          priority?: string
+          source_id?: string | null
+          source_type?: string
+          status?: string
+          tags?: string[]
+          title: string
+          updated_at?: string
+          visibility?: string
+          workspace_id: string
+        }
+        Update: {
+          ai_indexable?: boolean
+          assignee_id?: string | null
+          completed_at?: string | null
+          created_at?: string
+          created_by?: string
+          description?: string
+          due_at?: string | null
+          id?: string
+          priority?: string
+          source_id?: string | null
+          source_type?: string
+          status?: string
+          tags?: string[]
+          title?: string
+          updated_at?: string
+          visibility?: string
+          workspace_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "tasks_workspace_id_fkey"
+            columns: ["workspace_id"]
+            isOneToOne: false
+            referencedRelation: "workspaces"
+            referencedColumns: ["id"]
+          },
+        ]
       }
       workspace_ai_credentials: {
         Row: {
@@ -580,8 +1009,59 @@ export type Database = {
           },
         ]
       }
+      workspace_availability_blocks: {
+        Row: {
+          all_day: boolean
+          block_type: string
+          created_at: string
+          end_at: string
+          id: string
+          room_name: string | null
+          start_at: string
+          title: string
+          updated_at: string
+          user_id: string
+          workspace_id: string
+        }
+        Insert: {
+          all_day?: boolean
+          block_type: string
+          created_at?: string
+          end_at: string
+          id?: string
+          room_name?: string | null
+          start_at: string
+          title: string
+          updated_at?: string
+          user_id?: string
+          workspace_id: string
+        }
+        Update: {
+          all_day?: boolean
+          block_type?: string
+          created_at?: string
+          end_at?: string
+          id?: string
+          room_name?: string | null
+          start_at?: string
+          title?: string
+          updated_at?: string
+          user_id?: string
+          workspace_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "workspace_availability_blocks_workspace_id_fkey"
+            columns: ["workspace_id"]
+            isOneToOne: false
+            referencedRelation: "workspaces"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       workspace_calendar_items: {
         Row: {
+          ai_indexable: boolean
           all_day: boolean
           created_at: string
           created_by: string
@@ -599,6 +1079,7 @@ export type Database = {
           workspace_id: string
         }
         Insert: {
+          ai_indexable?: boolean
           all_day?: boolean
           created_at?: string
           created_by: string
@@ -616,6 +1097,7 @@ export type Database = {
           workspace_id: string
         }
         Update: {
+          ai_indexable?: boolean
           all_day?: boolean
           created_at?: string
           created_by?: string
@@ -644,6 +1126,7 @@ export type Database = {
       }
       workspace_integration_items: {
         Row: {
+          ai_indexable: boolean
           author_or_sender: string | null
           content_hash: string
           created_at: string
@@ -663,6 +1146,7 @@ export type Database = {
           workspace_id: string
         }
         Insert: {
+          ai_indexable?: boolean
           author_or_sender?: string | null
           content_hash: string
           created_at?: string
@@ -682,6 +1166,7 @@ export type Database = {
           workspace_id: string
         }
         Update: {
+          ai_indexable?: boolean
           author_or_sender?: string | null
           content_hash?: string
           created_at?: string
@@ -923,6 +1408,7 @@ export type Database = {
       }
       workspace_whiteboards: {
         Row: {
+          ai_indexable: boolean
           board_data: Json
           category: string
           content_hash: string
@@ -937,6 +1423,7 @@ export type Database = {
           workspace_id: string
         }
         Insert: {
+          ai_indexable?: boolean
           board_data?: Json
           category?: string
           content_hash?: string
@@ -951,6 +1438,7 @@ export type Database = {
           workspace_id: string
         }
         Update: {
+          ai_indexable?: boolean
           board_data?: Json
           category?: string
           content_hash?: string
@@ -1122,6 +1610,16 @@ export type Database = {
       create_workspace: {
         Args: { workspace_name: string; workspace_slug: string }
         Returns: string
+      }
+      get_shared_page_by_token: {
+        Args: { p_token_hash: string }
+        Returns: {
+          access_level: string
+          content: string
+          expires_at: string
+          title: string
+          updated_at: string
+        }[]
       }
       get_workspace_overview_stats: {
         Args: { target_workspace_id: string }

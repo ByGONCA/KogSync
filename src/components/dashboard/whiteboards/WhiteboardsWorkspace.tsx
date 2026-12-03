@@ -9,15 +9,22 @@ import type {
   WhiteboardRecord,
   WhiteboardTemplate,
 } from "@/lib/whiteboards/types";
+import type { WhiteboardUiSettings } from "@/lib/whiteboards/settings";
 import { TemplatesModal } from "./TemplatesModal";
 import { WhiteboardCanvasView } from "./WhiteboardCanvasView";
 import { WhiteboardsGalleryView } from "./WhiteboardsGalleryView";
 
 interface WhiteboardsWorkspaceProps {
+  currentUserId: string;
   userInitials: string;
+  initialUiPreferences?: Partial<WhiteboardUiSettings>;
 }
 
-export function WhiteboardsWorkspace({ userInitials }: WhiteboardsWorkspaceProps) {
+export function WhiteboardsWorkspace({
+  currentUserId,
+  userInitials,
+  initialUiPreferences,
+}: WhiteboardsWorkspaceProps) {
   const router = useRouter();
   const pathname = usePathname();
 
@@ -228,8 +235,10 @@ export function WhiteboardsWorkspace({ userInitials }: WhiteboardsWorkspaceProps
       {activeBoard ? (
         <WhiteboardCanvasView
           board={activeBoard}
+          currentUserId={currentUserId}
           saveStatus={saveStatus}
           userInitials={userInitials}
+          initialUiPreferences={initialUiPreferences}
           onBackToGallery={handleBackToGallery}
           onUpdateMeta={(patch) => void handleUpdateMeta(activeBoard.id, patch)}
           onChangeBoardData={(next) => handleChangeBoardData(activeBoard.id, next)}

@@ -121,6 +121,19 @@ export async function GET() {
     }
 
     const supabase = await createClient();
+    let pagesQuery = supabase
+      .from("knowledge_pages")
+      .select(
+        "id, title, folder_id, excerpt, starred, visibility, ai_indexable, verified_at, verified_by, verified_until, created_by, updated_at"
+      )
+      .eq("workspace_id", workspace.id)
+      .order("updated_at", { ascending: false })
+      .limit(200);
+
+    if (membership.role !== "owner") {
+      pagesQuery = pagesQuery.or(`visibility.eq.workspace,created_by.eq.${membership.user_id}`);
+    }
+
     const [foldersRes, pagesRes] = await Promise.all([
       supabase
         .from("knowledge_folders")
@@ -128,12 +141,7 @@ export async function GET() {
         .eq("workspace_id", workspace.id)
         .order("updated_at", { ascending: false })
         .limit(200),
-      supabase
-        .from("knowledge_pages")
-        .select("id, title, folder_id, excerpt, starred, updated_at")
-        .eq("workspace_id", workspace.id)
-        .order("updated_at", { ascending: false })
-        .limit(200),
+      pagesQuery,
     ]);
 
     if (foldersRes.error || pagesRes.error) {
@@ -158,7 +166,9 @@ export async function GET() {
           .limit(200),
         supabase
           .from("knowledge_pages")
-          .select("id, title, folder_id, excerpt, starred, updated_at")
+          .select(
+            "id, title, folder_id, excerpt, starred, visibility, ai_indexable, verified_at, verified_by, verified_until, created_by, updated_at"
+          )
           .eq("workspace_id", workspace.id)
           .order("updated_at", { ascending: false })
           .limit(200),

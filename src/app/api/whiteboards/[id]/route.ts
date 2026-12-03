@@ -123,13 +123,67 @@ export async function PATCH(
     if (parsed.data.category !== undefined) updates.category = parsed.data.category;
     if (parsed.data.starred !== undefined) updates.starred = parsed.data.starred;
     if (parsed.data.visibility !== undefined) updates.visibility = parsed.data.visibility;
+    const supabase = await createClient();
+
     if (parsed.data.boardData !== undefined) {
-      updates.board_data = parsed.data.boardData as unknown as Json;
-      updates.element_count = parsed.data.boardData.elements.length;
-      updates.content_hash = computeContentHash(JSON.stringify(parsed.data.boardData));
+      const { data: existingRow, error: existingErr } = await supabase
+        .from("workspace_whiteboards")
+        .select("board_data")
+        .eq("id", id)
+        .eq("workspace_id", workspace.id)
+        .maybeSingle();
+
+      if (existingErr) {
+        logger.error("Failed to fetch whiteboard before update", { error: existingErr.message });
+        return NextResponse.json({ error: "Failed to update whiteboard" }, { status: 500 });
+      }
+      if (!existingRow) {
+        return NextResponse.json({ error: "Whiteboard not found" }, { status: 404 });
+      }
+
+      const existingBoard = normalizeBoardData(existingRow.board_data);
+      const existingVotesById = new Map<string, string[]>(
+        existingBoard.elements.map((el) => [
+          el.id,
+          Array.isArray(el.votes) ? el.votes : [],
+        ])
+      );
+
+      let userVoteCount = 0;
+      const sanitizedElements = parsed.data.boardData.elements.map((el) => {
+        const isVotable =
+          el.type === "sticky" || el.type === "card" || el.type === "shape";
+        if (!isVotable) {
+          if ("votes" in el && el.votes !== undefined) {
+            const copy = { ...el };
+            delete copy.votes;
+            return copy;
+          }
+          return el;
+        }
+
+        const storedVotes = existingVotesById.get(el.id) ?? [];
+        const otherVotes = storedVotes.filter((uid) => uid !== membership.user_id);
+        const wantsSelfVote =
+          Array.isArray(el.votes) && el.votes.includes(membership.user_id);
+
+        const nextVotes = [...otherVotes];
+        if (wantsSelfVote && userVoteCount < 5 && nextVotes.length < 50) {
+          nextVotes.push(membership.user_id);
+          userVoteCount += 1;
+        }
+        return nextVotes.length > 0 ? { ...el, votes: nextVotes } : { ...el, votes: undefined };
+      });
+
+      const sanitizedBoardData = {
+        ...parsed.data.boardData,
+        elements: sanitizedElements,
+      };
+      updates.board_data = sanitizedBoardData as unknown as Json;
+      updates.element_count = sanitizedBoardData.elements.length;
+      updates.content_hash = computeContentHash(JSON.stringify(sanitizedBoardData));
     }
 
-    const supabase = await createClient();
     const { data, error } = await supabase
       .from("workspace_whiteboards")
       .update(updates)

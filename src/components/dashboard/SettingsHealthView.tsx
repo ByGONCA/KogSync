@@ -24,6 +24,7 @@ import {
   Monitor,
   Moon,
   PanelLeft,
+  PenTool,
   Plug,
   Plus,
   RefreshCw,
@@ -57,6 +58,17 @@ import { logoutAction } from "@/lib/auth/actions";
 import { AVATAR_PRESETS, getAvatarGradient } from "@/lib/avatar-presets";
 import { formatMicrocreditsAsCredits } from "@/lib/ai/pricing";
 import type { AiFundingMode } from "@/lib/ai/types";
+import {
+  GRID_SIZE_PX,
+  getGridOpacityMultiplier,
+  mergeWhiteboardUiSettings,
+  resolveCanvasTheme,
+  type WhiteboardCanvasBackground,
+  type WhiteboardGridOpacity,
+  type WhiteboardGridSize,
+  type WhiteboardGridStyle,
+  type WhiteboardUiSettings,
+} from "@/lib/whiteboards/settings";
 import {
   DEFAULT_KEYBINDS,
   detectClientPlatform,
@@ -139,6 +151,12 @@ const SETTINGS_NAV_GROUPS: SettingsNavGroup[] = [
     title: "Workspace",
     items: [
       { id: "sidebar", label: "Sidebar", icon: PanelLeft, keywords: "navigation sections layout" },
+      {
+        id: "whiteboard",
+        label: "Whiteboard",
+        icon: PenTool,
+        keywords: "canvas grid dots background minimap dock snap ui",
+      },
       { id: "ai", label: "AI & Memory", icon: Sparkles, keywords: "kogai assistant citations style" },
     ],
   },
@@ -620,6 +638,28 @@ export function SettingsHealthView({
     company: meta.sidebar_sections?.company ?? true,
     finance: meta.sidebar_sections?.finance ?? true,
   });
+
+  // Whiteboard UI state
+  const [whiteboardPrefs, setWhiteboardPrefs] = useState<WhiteboardUiSettings>(() =>
+    mergeWhiteboardUiSettings(meta.whiteboard_preferences)
+  );
+
+  const updateWhiteboardPrefs = (patch: Partial<WhiteboardUiSettings>) => {
+    const next = { ...whiteboardPrefs, ...patch };
+    setWhiteboardPrefs(next);
+    try {
+      window.localStorage.setItem("kogsync_whiteboard_ui_prefs", JSON.stringify(next));
+      window.dispatchEvent(new CustomEvent("kogsync:whiteboard-prefs", { detail: next }));
+    } catch {
+      // ignore storage errors
+    }
+    void persistProfilePatch(
+      { whiteboard_preferences: next },
+      "Whiteboard preferences saved.",
+      "Profile",
+      "Whiteboard UI updated"
+    );
+  };
 
   // AI & Memory state
   const [defaultAgent, setDefaultAgent] = useState<"core" | "researcher" | "summarizer" | "architect">(
@@ -3411,6 +3451,296 @@ export function SettingsHealthView({
                 </section>
               </div>
             )}
+
+            {/* 8B. WHITEBOARD UI */}
+            {activeSection === "whiteboard" && (() => {
+              const previewTheme = resolveCanvasTheme(
+                whiteboardPrefs.canvasBackground,
+                theme === "dark" ? "dark" : "light"
+              );
+              const previewStep = GRID_SIZE_PX[whiteboardPrefs.gridSize];
+              const opacityMult = getGridOpacityMultiplier(whiteboardPrefs.gridOpacity);
+              return (
+                <div className="space-y-8">
+                  <div className="flex items-start justify-between gap-4">
+                    <div>
+                      <h2 className="text-2xl font-semibold tracking-tight text-fg-default">
+                        Whiteboard
+                      </h2>
+                      <p className="mt-1 text-xs text-fg-muted">
+                        Customize canvas surface, grid pattern, and toolbar ergonomics. Changes save automatically.
+                      </p>
+                    </div>
+                    {profileSaving && (
+                      <span className="inline-flex items-center gap-1.5 text-xs text-fg-subtle shrink-0">
+                        <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                        <span>Saving…</span>
+                      </span>
+                    )}
+                  </div>
+
+                  {/* Live Canvas Preview */}
+                  <section className="space-y-2.5">
+                    <h3 className="text-xs font-semibold text-fg-default">Live Preview</h3>
+                    <div
+                      className="relative h-36 w-full overflow-hidden rounded-xl border border-border-subtle shadow-xs"
+                      style={{ backgroundColor: previewTheme.bgHex }}
+                    >
+                      {whiteboardPrefs.gridStyle !== "none" && (
+                        <svg className="pointer-events-none absolute inset-0 h-full w-full">
+                          <defs>
+                            <pattern
+                              id="settings-wb-preview-grid"
+                              width={previewStep}
+                              height={previewStep}
+                              patternUnits="userSpaceOnUse"
+                            >
+                              {whiteboardPrefs.gridStyle === "dots" && (
+                                <circle
+                                  cx={previewStep / 2}
+                                  cy={previewStep / 2}
+                                  r={1.1}
+                                  fill={previewTheme.dotColor}
+                                  fillOpacity={opacityMult}
+                                />
+                              )}
+                              {whiteboardPrefs.gridStyle === "lines" && (
+                                <path
+                                  d={`M ${previewStep} 0 L 0 0 0 ${previewStep}`}
+                                  fill="none"
+                                  stroke={previewTheme.lineColor}
+                                  strokeWidth={1}
+                                  strokeOpacity={opacityMult}
+                                />
+                              )}
+                              {whiteboardPrefs.gridStyle === "cross" && (
+                                <path
+                                  d={`M ${previewStep / 2 - 2.5} ${previewStep / 2} h 5 M ${previewStep / 2} ${previewStep / 2 - 2.5} v 5`}
+                                  fill="none"
+                                  stroke={previewTheme.dotColor}
+                                  strokeWidth={1}
+                                  strokeOpacity={opacityMult}
+                                  strokeLinecap="round"
+                                />
+                              )}
+                            </pattern>
+                          </defs>
+                          <rect width="100%" height="100%" fill="url(#settings-wb-preview-grid)" />
+                        </svg>
+                      )}
+                      <div className="relative z-10 flex h-full items-center justify-center gap-4 px-6">
+                        <div
+                          className="rounded-lg border px-3 py-2 text-xs font-semibold"
+                          style={{
+                            backgroundColor: previewTheme.frameBg,
+                            borderColor: previewTheme.frameBorder,
+                            color: previewTheme.defaultInk,
+                          }}
+                        >
+                          Sample Frame
+                        </div>
+                        <div className="rounded-md bg-[#fef08a] px-3 py-2 text-xs font-medium text-[#1e1b09] shadow-sm">
+                          Sticky Note
+                        </div>
+                      </div>
+                      {whiteboardPrefs.showMinimap && (
+                        <div
+                          className="absolute bottom-2.5 right-2.5 h-8 w-14 rounded-md border border-border-subtle bg-surface/90"
+                          aria-hidden="true"
+                        />
+                      )}
+                    </div>
+                  </section>
+
+                  {/* Canvas & Grid */}
+                  <section className="space-y-2.5">
+                    <h3 className="text-xs font-semibold text-fg-default">Canvas &amp; Grid</h3>
+                    <div className="rounded-xl border border-white/[0.08] bg-white/[0.02] divide-y divide-white/[0.06]">
+                      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 px-5 py-4">
+                        <div>
+                          <div className="text-[13px] font-medium text-fg-default">Canvas surface</div>
+                          <div className="text-xs text-fg-subtle">
+                            Background tone used on your whiteboard canvas.
+                          </div>
+                        </div>
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          {(
+                            [
+                              { id: "auto", label: "Auto" },
+                              { id: "paper", label: "Paper" },
+                              { id: "warm", label: "Warm" },
+                              { id: "slate", label: "Slate" },
+                              { id: "obsidian", label: "Obsidian" },
+                            ] as { id: WhiteboardCanvasBackground; label: string }[]
+                          ).map((opt) => (
+                            <button
+                              key={opt.id}
+                              type="button"
+                              onClick={() => updateWhiteboardPrefs({ canvasBackground: opt.id })}
+                              className={`rounded-lg border px-2.5 py-1.5 text-xs font-medium cursor-pointer ${
+                                whiteboardPrefs.canvasBackground === opt.id
+                                  ? "border-brand-primary/40 bg-brand-primary/12 text-fg-default"
+                                  : "border-border-subtle bg-transparent text-fg-muted hover:border-border-strong hover:text-fg-default"
+                              }`}
+                            >
+                              {opt.label}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+
+                      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 px-5 py-4">
+                        <div>
+                          <div className="text-[13px] font-medium text-fg-default">Grid pattern</div>
+                          <div className="text-xs text-fg-subtle">
+                            Choose crisp dots, graph lines, crosshairs, or a blank canvas.
+                          </div>
+                        </div>
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          {(
+                            [
+                              { id: "dots", label: "Dots" },
+                              { id: "lines", label: "Lines" },
+                              { id: "cross", label: "Cross" },
+                              { id: "none", label: "None" },
+                            ] as { id: WhiteboardGridStyle; label: string }[]
+                          ).map((opt) => (
+                            <button
+                              key={opt.id}
+                              type="button"
+                              onClick={() => updateWhiteboardPrefs({ gridStyle: opt.id })}
+                              className={`rounded-lg border px-2.5 py-1.5 text-xs font-medium cursor-pointer ${
+                                whiteboardPrefs.gridStyle === opt.id
+                                  ? "border-brand-primary/40 bg-brand-primary/12 text-fg-default"
+                                  : "border-border-subtle bg-transparent text-fg-muted hover:border-border-strong hover:text-fg-default"
+                              }`}
+                            >
+                              {opt.label}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+
+                      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 px-5 py-4">
+                        <div>
+                          <div className="text-[13px] font-medium text-fg-default">Grid spacing</div>
+                          <div className="text-xs text-fg-subtle">
+                            Distance between grid markers at 100% zoom.
+                          </div>
+                        </div>
+                        <div className="flex items-center gap-1.5">
+                          {(
+                            [
+                              { id: "compact", label: "Compact (16px)" },
+                              { id: "normal", label: "Normal (24px)" },
+                              { id: "spacious", label: "Spacious (32px)" },
+                            ] as { id: WhiteboardGridSize; label: string }[]
+                          ).map((opt) => (
+                            <button
+                              key={opt.id}
+                              type="button"
+                              onClick={() => updateWhiteboardPrefs({ gridSize: opt.id })}
+                              className={`rounded-lg border px-2.5 py-1.5 text-xs font-medium cursor-pointer ${
+                                whiteboardPrefs.gridSize === opt.id
+                                  ? "border-brand-primary/40 bg-brand-primary/12 text-fg-default"
+                                  : "border-border-subtle bg-transparent text-fg-muted hover:border-border-strong hover:text-fg-default"
+                              }`}
+                            >
+                              {opt.label}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+
+                      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 px-5 py-4">
+                        <div>
+                          <div className="text-[13px] font-medium text-fg-default">Grid contrast</div>
+                          <div className="text-xs text-fg-subtle">
+                            Visibility of dots or grid lines on the canvas.
+                          </div>
+                        </div>
+                        <div className="flex items-center gap-1.5">
+                          {(
+                            [
+                              { id: "subtle", label: "Subtle" },
+                              { id: "medium", label: "Medium" },
+                              { id: "strong", label: "Strong" },
+                            ] as { id: WhiteboardGridOpacity; label: string }[]
+                          ).map((opt) => (
+                            <button
+                              key={opt.id}
+                              type="button"
+                              onClick={() => updateWhiteboardPrefs({ gridOpacity: opt.id })}
+                              className={`rounded-lg border px-2.5 py-1.5 text-xs font-medium cursor-pointer ${
+                                whiteboardPrefs.gridOpacity === opt.id
+                                  ? "border-brand-primary/40 bg-brand-primary/12 text-fg-default"
+                                  : "border-border-subtle bg-transparent text-fg-muted hover:border-border-strong hover:text-fg-default"
+                              }`}
+                            >
+                              {opt.label}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                    </div>
+                  </section>
+
+                  {/* Interface & Ergonomics */}
+                  <section className="space-y-2.5">
+                    <h3 className="text-xs font-semibold text-fg-default">Interface &amp; Ergonomics</h3>
+                    <div className="rounded-xl border border-white/[0.08] bg-white/[0.02] divide-y divide-white/[0.06]">
+                      <div className="flex items-center justify-between gap-4 px-5 py-4">
+                        <div>
+                          <div className="text-[13px] font-medium text-fg-default">Snap to grid</div>
+                          <div className="text-xs text-fg-subtle">
+                            Align moved elements to the nearest grid point automatically.
+                          </div>
+                        </div>
+                        <ToggleSwitch
+                          checked={whiteboardPrefs.snapToGrid}
+                          onChange={() =>
+                            updateWhiteboardPrefs({ snapToGrid: !whiteboardPrefs.snapToGrid })
+                          }
+                          label="Snap to grid"
+                        />
+                      </div>
+
+                      <div className="flex items-center justify-between gap-4 px-5 py-4">
+                        <div>
+                          <div className="text-[13px] font-medium text-fg-default">Show minimap</div>
+                          <div className="text-xs text-fg-subtle">
+                            Display the live overview minimap in the bottom-right corner.
+                          </div>
+                        </div>
+                        <ToggleSwitch
+                          checked={whiteboardPrefs.showMinimap}
+                          onChange={() =>
+                            updateWhiteboardPrefs({ showMinimap: !whiteboardPrefs.showMinimap })
+                          }
+                          label="Show minimap"
+                        />
+                      </div>
+
+                      <div className="flex items-center justify-between gap-4 px-5 py-4">
+                        <div>
+                          <div className="text-[13px] font-medium text-fg-default">Compact toolbar dock</div>
+                          <div className="text-xs text-fg-subtle">
+                            Use a slimmer floating tool dock for maximum canvas space.
+                          </div>
+                        </div>
+                        <ToggleSwitch
+                          checked={whiteboardPrefs.dockCompact}
+                          onChange={() =>
+                            updateWhiteboardPrefs({ dockCompact: !whiteboardPrefs.dockCompact })
+                          }
+                          label="Compact toolbar dock"
+                        />
+                      </div>
+                    </div>
+                  </section>
+                </div>
+              );
+            })()}
 
             {/* 9. AI & MEMORY */}
             {activeSection === "ai" && (

@@ -57,6 +57,14 @@ interface KnowledgeBrowserViewProps {
     updates: { title?: string; content?: string; excerpt?: string }
   ) => Promise<{ ok: boolean; error?: string }>;
   onHydratePageContent: (pageId: string, content: string) => void;
+  onUpdatePageMeta?: (
+    pageId: string,
+    patch: {
+      visibility?: "workspace" | "owner_only";
+      verifiedAt?: string | null;
+      verifiedUntil?: string | null;
+    }
+  ) => void;
 }
 
 function GlossyFolderIcon({ idSuffix }: { idSuffix: string }) {
@@ -162,6 +170,7 @@ export function KnowledgeBrowserView({
   onDeletePage,
   onSavePageContent,
   onHydratePageContent,
+  onUpdatePageMeta,
 }: KnowledgeBrowserViewProps) {
   const [loadingPageId, setLoadingPageId] = useState<string | null>(null);
   const [viewMode, setViewMode] = useState<"list" | "grid">("grid");
@@ -403,6 +412,7 @@ export function KnowledgeBrowserView({
             allPages={pages}
             onNavigatePage={(pageId) => onNavigate({ kind: "page", pageId })}
             onSavePage={onSavePageContent}
+            onUpdatePageMeta={(patch) => onUpdatePageMeta?.(currentPage.id, patch)}
           />
         )}
       </TabTransition>

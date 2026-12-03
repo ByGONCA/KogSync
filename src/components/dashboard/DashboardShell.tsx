@@ -5,7 +5,6 @@ import { usePathname, useRouter } from "next/navigation";
 import {
   BookOpen,
   Calendar,
-  CheckSquare,
   FileCheck2,
   FileText,
   FolderKanban,
@@ -31,6 +30,7 @@ import { AnalyticsView } from "./AnalyticsView";
 import { INITIAL_INBOX_ITEMS, InboxView, type InboxItem } from "./InboxView";
 import { EmailsView } from "./emails/EmailsView";
 import { CalendarView } from "./calendar/CalendarView";
+import { TasksView } from "./TasksView";
 import { WhiteboardsWorkspace } from "./whiteboards/WhiteboardsWorkspace";
 import { SettingsHealthView } from "./SettingsHealthView";
 import { CommandPalette } from "./CommandPalette";
@@ -175,6 +175,10 @@ export function DashboardShell({
               excerpt: string;
               content: string;
               starred: boolean;
+              visibility?: "workspace" | "owner_only";
+              ai_indexable?: boolean;
+              verified_at?: string | null;
+              verified_until?: string | null;
               updated_at: string;
             }[];
           } | null
@@ -202,6 +206,10 @@ export function DashboardShell({
                 starred: p.starred,
                 excerpt: p.excerpt,
                 content: p.content,
+                visibility: p.visibility ?? "workspace",
+                aiIndexable: p.ai_indexable ?? true,
+                verifiedAt: p.verified_at ?? null,
+                verifiedUntil: p.verified_until ?? null,
               }))
             );
           }
@@ -828,20 +836,22 @@ export function DashboardShell({
                 onDeletePage={handleDeletePage}
                 onSavePageContent={handleSavePageContent}
                 onHydratePageContent={handleHydratePageContent}
+                onUpdatePageMeta={(pageId, patch) =>
+                  setPages((prev) =>
+                    prev.map((p) => (p.id === pageId ? { ...p, ...patch } : p))
+                  )
+                }
               />
             )}
 
-            {activeView === "tasks" && (
-              <ModuleShellPlaceholder
-                title="Workspace Tasks"
-                description="Task management with direct links to context notes and action items."
-                icon={CheckSquare}
-                onBackHome={() => handleSelectView("dashboard")}
-              />
-            )}
+            {activeView === "tasks" && <TasksView />}
 
             {activeView === "whiteboards" && (
-              <WhiteboardsWorkspace userInitials={currentUser.initials} />
+              <WhiteboardsWorkspace
+                currentUserId={currentUser.id}
+                userInitials={currentUser.initials}
+                initialUiPreferences={currentUser.metadata?.whiteboard_preferences}
+              />
             )}
 
             {activeView === "meetings" && (

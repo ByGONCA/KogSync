@@ -7,6 +7,19 @@ import {
   translateElement,
 } from "../geometry";
 import { instantiateTemplate, WHITEBOARD_TEMPLATES } from "../templates";
+import {
+  resolveCanvasTheme,
+  resolveContrastingInk,
+  resolveFrameStyle,
+  resolveShapeTextColor,
+} from "../settings";
+import {
+  arrangeClusteredElements,
+  computeFrameViewport,
+  extractSynthesizableElements,
+  getOrderedFrames,
+  toggleElementVote,
+} from "../facilitation";
 import { CreateWhiteboardSchema, WhiteboardDataSchema } from "../validation";
 import type { ConnectorElement, FrameElement, StickyElement } from "../types";
 
@@ -172,5 +185,219 @@ describe("whiteboards geometry & templates", () => {
     const copy = instantiateTemplate("qbr");
     copy.data.elements[0].zIndex = 9999;
     expect(original.data.elements[0].zIndex).not.toBe(9999);
+  });
+});
+
+describe("whiteboards UI theme & contrast", () => {
+  it("adapts dark neutral ink on dark canvases and light ink on light canvases", () => {
+    expect(resolveContrastingInk("#0f172a", true)).toBe("#f1f5f9");
+    expect(resolveContrastingInk("#475569", true)).toBe("#cbd5e1");
+    expect(resolveContrastingInk("#f8fafc", false)).toBe("#0f172a");
+    expect(resolveContrastingInk("#2563eb", true)).toBe("#2563eb");
+  });
+
+  it("computes legible shape text color from fill luminance", () => {
+    expect(resolveShapeTextColor("#ffffff", true)).toBe("#0f172a");
+    expect(resolveShapeTextColor("#eff6ff", true)).toBe("#0f172a");
+    expect(resolveShapeTextColor("#1e293b", false)).toBe("#f8fafc");
+    expect(resolveShapeTextColor("transparent", true)).toBe("#f1f5f9");
+    expect(resolveShapeTextColor("transparent", false)).toBe("#0f172a");
+  });
+
+  it("adapts legacy light-only frame fills on dark canvases", () => {
+    const darkTheme = resolveCanvasTheme("obsidian", "dark");
+    const adapted = resolveFrameStyle(
+      "rgba(255,255,255,0.55)",
+      "rgba(148,163,184,0.35)",
+      darkTheme
+    );
+    expect(adapted.backgroundColor).toBe(darkTheme.frameBg);
+    expect(adapted.borderColor).toBe(darkTheme.frameBorder);
+  });
+});
+
+describe("whiteboards Stage 2 facilitation & power-ups", () => {
+  const voterA = "11111111-1111-4111-8111-111111111111";
+
+  it("orders frames in reading order and computes centered frame viewport", () => {
+    const f1: FrameElement = {
+      id: "f1",
+      type: "frame",
+      zIndex: 1,
+      x: 500,
+      y: 20,
+      width: 400,
+      height: 300,
+      title: "Second in row",
+      backgroundColor: "#fff",
+      borderColor: "#000",
+    };
+    const f2: FrameElement = {
+      id: "f2",
+      type: "frame",
+      zIndex: 2,
+      x: 40,
+      y: 40,
+      width: 400,
+      height: 300,
+      title: "First in row",
+      backgroundColor: "#fff",
+      borderColor: "#000",
+    };
+    const f3: FrameElement = {
+      id: "f3",
+      type: "frame",
+      zIndex: 3,
+      x: 10,
+      y: 420,
+      width: 400,
+      height: 300,
+      title: "Second row",
+      backgroundColor: "#fff",
+      borderColor: "#000",
+    };
+
+    const ordered = getOrderedFrames([f1, f3, f2]);
+    expect(ordered.map((f) => f.id)).toEqual(["f2", "f1", "f3"]);
+
+    const vp = computeFrameViewport(f2, 1200, 800);
+    expect(vp.zoom).toBeGreaterThan(0.15);
+    expect(vp.zoom).toBeLessThanOrEqual(2.5);
+  });
+
+  it("toggles dot-votes and enforces per-user vote budget", () => {
+    const stickies: StickyElement[] = Array.from({ length: 6 }, (_, i) => ({
+      id: `s-${i}`,
+      type: "sticky",
+      zIndex: i + 1,
+      x: i * 100,
+      y: 0,
+      width: 140,
+      height: 120,
+      text: `Idea ${i}`,
+      color: "yellow",
+      fontSize: 14,
+    }));
+
+    let elements: Array<StickyElement> = stickies;
+    for (let i = 0; i < 5; i += 1) {
+      const res = toggleElementVote(elements, `s-${i}`, voterA, 5);
+      expect(res.outcome).toBe("added");
+      elements = res.elements as StickyElement[];
+    }
+
+    const overLimit = toggleElementVote(elements, "s-5", voterA, 5);
+    expect(overLimit.outcome).toBe("limit_reached");
+
+    const removed = toggleElementVote(elements, "s-0", voterA, 5);
+    expect(removed.outcome).toBe("removed");
+  });
+
+  it("extracts synthesizable elements and arranges clusters into frames", () => {
+    const s1: StickyElement = {
+      id: "s1",
+      type: "sticky",
+      zIndex: 1,
+      x: 0,
+      y: 0,
+      width: 180,
+      height: 140,
+      text: "Improve onboarding",
+      color: "yellow",
+      fontSize: 14,
+    };
+    const s2: StickyElement = {
+      id: "s2",
+      type: "sticky",
+      zIndex: 2,
+      x: 200,
+      y: 0,
+      width: 180,
+      height: 140,
+      text: "Add keyboard shortcuts",
+      color: "blue",
+      fontSize: 14,
+    };
+
+    const extracted = extractSynthesizableElements([s1, s2]);
+    expect(extracted).toHaveLength(2);
+
+    const arranged = arrangeClusteredElements(
+      [s1, s2],
+      [{ title: "UX Wins", itemIds: ["s1", "s2"] }],
+      { x: 100, y: 100 }
+    );
+    expect(arranged.createdFrameIds).toHaveLength(1);
+    expect(arranged.elements.some((el) => el.type === "frame" && el.title === "UX Wins")).toBe(
+      true
+    );
+  });
+
+  it("validates linkedObject and votes on WhiteboardDataSchema", () => {
+    const res = WhiteboardDataSchema.safeParse({
+      elements: [
+        {
+          id: "c1",
+          type: "card",
+          zIndex: 1,
+          x: 0,
+          y: 0,
+          width: 240,
+          height: 120,
+          cardType: "Task",
+          title: "Launch Stage 2",
+          subtitle: "Whiteboard embed",
+          linkedObject: { kind: "task", id: voterA },
+          votes: [voterA],
+        },
+      ],
+      viewport: { x: 0, y: 0, zoom: 1 },
+      gridVisible: true,
+    });
+    expect(res.success).toBe(true);
+  });
+
+  it("handles 2-column clustering for >= 4 items, deduplicates IDs, and ignores non-text elements", () => {
+    const stickies: StickyElement[] = Array.from({ length: 4 }, (_, i) => ({
+      id: `s-${i}`,
+      type: "sticky",
+      zIndex: i + 1,
+      x: 0,
+      y: 0,
+      width: 160,
+      height: 120,
+      text: `Item ${i}`,
+      color: "yellow",
+      fontSize: 14,
+    }));
+    const frame: FrameElement = {
+      id: "f-ignore",
+      type: "frame",
+      zIndex: 0,
+      x: 0,
+      y: 0,
+      width: 300,
+      height: 200,
+      title: "Ignored",
+      backgroundColor: "#ffffff",
+      borderColor: "#000000",
+    };
+
+    expect(extractSynthesizableElements([frame, ...stickies])).toHaveLength(4);
+
+    const arranged = arrangeClusteredElements(
+      [frame, ...stickies],
+      [
+        { title: "Group A", itemIds: ["s-0", "s-1", "s-2", "s-3", "s-0"] },
+        { title: "Duplicate Group", itemIds: ["s-0"] },
+      ],
+      { x: 100, y: 100 }
+    );
+
+    expect(arranged.createdFrameIds).toHaveLength(1);
+    const movedItems = arranged.elements.filter((el) => el.type === "sticky");
+    expect(movedItems).toHaveLength(4);
+    // 2 columns: s-0 and s-1 have different x coordinates
+    expect((movedItems[0] as StickyElement).x).not.toBe((movedItems[1] as StickyElement).x);
   });
 });

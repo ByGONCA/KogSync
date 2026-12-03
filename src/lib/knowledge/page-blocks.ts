@@ -22,6 +22,7 @@ export type PageBlock =
   | { id: string; type: "table"; headers: string[]; rows: string[][] }
   | { id: string; type: "bookmark"; url: string; title: string; description?: string }
   | { id: string; type: "page_link"; pageId: string; title: string }
+  | { id: string; type: "database"; databaseId: string; title: string }
   | {
       id: string;
       type: "widget";
@@ -101,6 +102,8 @@ export function createDefaultBlock(type: PageBlockType): PageBlock {
       return { id, type: "bookmark", url: "https://", title: "", description: "" };
     case "page_link":
       return { id, type: "page_link", pageId: "", title: "" };
+    case "database":
+      return { id, type: "database", databaseId: "", title: "Structured Database" };
     case "widget":
       return {
         id,
@@ -262,6 +265,15 @@ export function serializeBlocksToMarkdown(blocks: PageBlock[]): string {
         );
         break;
       }
+      case "database": {
+        lines.push(
+          `:::database ${JSON.stringify({
+            databaseId: block.databaseId,
+            title: block.title,
+          })}\n:::`
+        );
+        break;
+      }
       case "widget": {
         lines.push(
           `:::widget ${JSON.stringify({
@@ -299,8 +311,8 @@ export function parseMarkdownToBlocks(rawContent: string): PageBlock[] {
       continue;
     }
 
-    // Fenced custom blocks: :::callout, :::toggle, :::bookmark, :::page_link, :::widget
-    const fenceMatch = /^:::(callout|toggle|bookmark|page_link|widget)\s*(\{.*\})?$/.exec(trimmed);
+    // Fenced custom blocks: :::callout, :::toggle, :::bookmark, :::page_link, :::database, :::widget
+    const fenceMatch = /^:::(callout|toggle|bookmark|page_link|database|widget)\s*(\{.*\})?$/.exec(trimmed);
     if (fenceMatch) {
       const kind = fenceMatch[1];
       const metaRaw = fenceMatch[2] ?? "{}";
@@ -355,6 +367,13 @@ export function parseMarkdownToBlocks(rawContent: string): PageBlock[] {
           type: "page_link",
           pageId: typeof meta.pageId === "string" ? meta.pageId : "",
           title: typeof meta.title === "string" ? meta.title : "Linked Page",
+        });
+      } else if (kind === "database") {
+        blocks.push({
+          id: createBlockId(),
+          type: "database",
+          databaseId: typeof meta.databaseId === "string" ? meta.databaseId : "",
+          title: typeof meta.title === "string" ? meta.title : "Structured Database",
         });
       } else if (kind === "widget") {
         const wtRaw = typeof meta.widgetType === "string" ? (meta.widgetType as WidgetType) : "kpi";
@@ -513,7 +532,7 @@ export function extractPlainExcerpt(content: string, maxLen = 240): string {
   const parts: string[] = [];
 
   for (const b of blocks) {
-    if (b.type === "divider" || b.type === "widget") continue;
+    if (b.type === "divider" || b.type === "widget" || b.type === "database") continue;
     if (b.type === "table") {
       parts.push(b.headers.join(" "));
     } else if (b.type === "toggle") {

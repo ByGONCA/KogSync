@@ -93,8 +93,10 @@ describe("Milestone 0 Foundation Verification", () => {
     const { generateStaticParams, generateMetadata } = await import(
       "@/app/(app)/settings/[section]/page"
     );
-    expect(generateStaticParams()).toHaveLength(12);
+    expect(generateStaticParams()).toHaveLength(13);
     const meta = await generateMetadata({ params: Promise.resolve({ section: "integrations" }) });
     expect(meta.title).toBe("Integrations · Settings · KogSync");
+    const wbMeta = await generateMetadata({ params: Promise.resolve({ section: "whiteboard" }) });
+    expect(wbMeta.title).toBe("Whiteboard · Settings · KogSync");
   });
 });

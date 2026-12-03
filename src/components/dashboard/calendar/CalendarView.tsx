@@ -42,6 +42,7 @@ import type {
   UnifiedCalendarItem,
 } from "@/lib/calendar/types";
 import type { WorkingWeekSchedule } from "../types";
+import { TeamAvailabilityHeader } from "./TeamAvailabilityHeader";
 
 interface CalendarViewProps {
   workingSchedule?: WorkingWeekSchedule;
@@ -690,6 +691,7 @@ export function CalendarView({ workingSchedule }: CalendarViewProps) {
 
   return (
     <div className="h-full flex flex-col px-4 md:px-5 pt-2.5 pb-3 gap-2.5">
+      <TeamAvailabilityHeader />
       {/* Top Toolbar */}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-2.5">

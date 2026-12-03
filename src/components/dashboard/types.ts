@@ -1,4 +1,5 @@
 import type { Workspace, WorkspaceMembership } from "@/types/database";
+import type { WhiteboardUiSettings } from "@/lib/whiteboards/settings";
 
 export type DashboardViewId =
   | "dashboard"
@@ -80,6 +81,7 @@ export interface UserSettingsMetadata {
     company?: boolean;
     finance?: boolean;
   };
+  whiteboard_preferences?: Partial<WhiteboardUiSettings>;
   ai_preferences?: {
     default_agent?: "core" | "researcher" | "summarizer" | "architect";
     response_style?: "concise" | "balanced" | "detailed";

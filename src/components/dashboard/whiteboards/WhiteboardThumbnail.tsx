@@ -1,6 +1,7 @@
 "use client";
 
-import React, { useMemo } from "react";
+import React, { useId, useMemo } from "react";
+import { useTheme } from "@/components/theme/ThemeProvider";
 import {
   buildConnectorSvgPath,
   buildSketchShapePath,
@@ -8,6 +9,11 @@ import {
   getBoardBounds,
   resolveConnectorEndpoints,
 } from "@/lib/whiteboards/geometry";
+import {
+  resolveCanvasTheme,
+  resolveContrastingInk,
+  resolveFrameStyle,
+} from "@/lib/whiteboards/settings";
 import { STICKY_PALETTE, type WhiteboardElement } from "@/lib/whiteboards/types";
 
 interface WhiteboardThumbnailProps {
@@ -24,6 +30,13 @@ export const WhiteboardThumbnail = React.memo(function WhiteboardThumbnail({
   showDots = true,
   viewportRect = null,
 }: WhiteboardThumbnailProps) {
+  const { theme } = useTheme();
+  const patternId = useId();
+  const canvasTheme = useMemo(
+    () => resolveCanvasTheme("auto", theme === "dark" ? "dark" : "light"),
+    [theme]
+  );
+
   const { viewBox, sorted, elementMap } = useMemo(() => {
     const bounds = getBoardBounds(elements);
     const padX = Math.max(60, bounds.width * 0.12);
@@ -46,25 +59,32 @@ export const WhiteboardThumbnail = React.memo(function WhiteboardThumbnail({
 
   return (
     <div
-      className={`relative overflow-hidden bg-white/85 dark:bg-zinc-950/80 ${className}`}
-      style={
-        showDots
-          ? {
-              backgroundImage:
-                "radial-gradient(circle, rgba(148,163,184,0.35) 1px, transparent 1px)",
-              backgroundSize: "12px 12px",
-            }
-          : undefined
-      }
+      className={`relative overflow-hidden ${className}`}
+      style={{ backgroundColor: canvasTheme.bgHex }}
     >
+      {showDots && (
+        <svg className="pointer-events-none absolute inset-0 h-full w-full" aria-hidden="true">
+          <defs>
+            <pattern id={patternId} width={14} height={14} patternUnits="userSpaceOnUse">
+              <circle cx={7} cy={7} r={0.85} fill={canvasTheme.dotColor} />
+            </pattern>
+          </defs>
+          <rect width="100%" height="100%" fill={`url(#${patternId})`} />
+        </svg>
+      )}
       <svg
         viewBox={viewBox}
         preserveAspectRatio="xMidYMid meet"
-        className="h-full w-full select-none"
+        className="relative z-10 h-full w-full select-none"
         aria-hidden="true"
       >
         {sorted.map((el) => {
           if (el.type === "frame") {
+            const frameColors = resolveFrameStyle(
+              el.backgroundColor,
+              el.borderColor,
+              canvasTheme
+            );
             return (
               <g key={el.id}>
                 <rect
@@ -73,15 +93,15 @@ export const WhiteboardThumbnail = React.memo(function WhiteboardThumbnail({
                   width={el.width}
                   height={el.height}
                   rx={10}
-                  fill="rgba(248,250,252,0.55)"
-                  stroke="rgba(148,163,184,0.45)"
+                  fill={frameColors.backgroundColor}
+                  stroke={frameColors.borderColor}
                   strokeWidth={2}
                 />
                 <text
                   x={el.x + 10}
                   y={el.y - 6}
                   fontSize={12}
-                  fill="#64748b"
+                  fill={canvasTheme.frameTitleColor}
                   fontWeight={500}
                 >
                   {el.title.slice(0, 28)}
@@ -120,6 +140,7 @@ export const WhiteboardThumbnail = React.memo(function WhiteboardThumbnail({
           }
 
           if (el.type === "shape") {
+            const stroke = resolveContrastingInk(el.strokeColor, canvasTheme.isDark);
             if (el.roughStyle === "sketch") {
               const d = buildSketchShapePath(
                 el.shapeKind,
@@ -134,7 +155,7 @@ export const WhiteboardThumbnail = React.memo(function WhiteboardThumbnail({
                   key={el.id}
                   d={d}
                   fill={el.fillColor === "transparent" ? "none" : el.fillColor}
-                  stroke={el.strokeColor}
+                  stroke={stroke}
                   strokeWidth={el.strokeWidth}
                   strokeDasharray={el.lineStyle === "dashed" ? "8 6" : undefined}
                 />
@@ -149,7 +170,7 @@ export const WhiteboardThumbnail = React.memo(function WhiteboardThumbnail({
                   rx={el.width / 2}
                   ry={el.height / 2}
                   fill={el.fillColor === "transparent" ? "none" : el.fillColor}
-                  stroke={el.strokeColor}
+                  stroke={stroke}
                   strokeWidth={el.strokeWidth}
                 />
               );
@@ -161,7 +182,7 @@ export const WhiteboardThumbnail = React.memo(function WhiteboardThumbnail({
                   key={el.id}
                   points={pts}
                   fill={el.fillColor === "transparent" ? "none" : el.fillColor}
-                  stroke={el.strokeColor}
+                  stroke={stroke}
                   strokeWidth={el.strokeWidth}
                 />
               );
@@ -175,7 +196,7 @@ export const WhiteboardThumbnail = React.memo(function WhiteboardThumbnail({
                 height={el.height}
                 rx={el.shapeKind === "rounded" ? 12 : 2}
                 fill={el.fillColor === "transparent" ? "none" : el.fillColor}
-                stroke={el.strokeColor}
+                stroke={stroke}
                 strokeWidth={el.strokeWidth}
               />
             );
@@ -189,7 +210,7 @@ export const WhiteboardThumbnail = React.memo(function WhiteboardThumbnail({
                 key={el.id}
                 d={d}
                 fill="none"
-                stroke={el.strokeColor}
+                stroke={resolveContrastingInk(el.strokeColor, canvasTheme.isDark)}
                 strokeWidth={Math.max(2, el.strokeWidth)}
                 strokeDasharray={el.lineStyle === "dashed" ? "8 6" : undefined}
               />
@@ -203,7 +224,7 @@ export const WhiteboardThumbnail = React.memo(function WhiteboardThumbnail({
                 key={el.id}
                 d={d}
                 fill="none"
-                stroke={el.strokeColor}
+                stroke={resolveContrastingInk(el.strokeColor, canvasTheme.isDark)}
                 strokeWidth={Math.max(2, el.strokeWidth)}
                 strokeLinecap="round"
                 strokeLinejoin="round"
@@ -253,7 +274,7 @@ export const WhiteboardThumbnail = React.memo(function WhiteboardThumbnail({
                 y={el.y + el.fontSize}
                 fontSize={el.fontSize}
                 fontWeight={600}
-                fill={el.color}
+                fill={resolveContrastingInk(el.color, canvasTheme.isDark)}
               >
                 {el.text.split("\n")[0].slice(0, 32)}
               </text>
