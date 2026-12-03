@@ -69,6 +69,12 @@ import {
   PAGE_ICON_PRESETS,
   resolvePageCoverGradient,
 } from "@/lib/knowledge/appearance";
+import {
+  findAdjacentEditableBlockIndex,
+  getLineColumnInfo,
+  isCursorOnEdgeLine,
+  placeCursorAtEdgeLine,
+} from "@/lib/knowledge/block-navigation";
 
 interface PageBlockEditorProps {
   page: KnowledgePage;
@@ -475,6 +481,7 @@ export function PageBlockEditor({
   const appearanceControlsRef = useRef<HTMLDivElement | null>(null);
   const inputRefs = useRef<Record<string, HTMLTextAreaElement | null>>({});
   const pendingFocusId = useRef<string | null>(null);
+  const pendingCursorOffset = useRef<number | null>(null);
   const lastSavedSignatureRef = useRef<string>(
     `${page.title}\0${serializeBlocksToMarkdown(parseMarkdownToBlocks(initialContent))}`
   );
@@ -610,13 +617,21 @@ export function PageBlockEditor({
     )}`;
   }, [page.id, page.content, page.title, page.excerpt]);
 
-  // Focus newly inserted block
+  // Focus newly inserted block (and restore exact cursor offset when splitting/merging)
   useEffect(() => {
     if (!pendingFocusId.current) return;
     const id = pendingFocusId.current;
+    const offset = pendingCursorOffset.current;
     pendingFocusId.current = null;
+    pendingCursorOffset.current = null;
     requestAnimationFrame(() => {
-      inputRefs.current[id]?.focus();
+      const el = inputRefs.current[id];
+      if (!el) return;
+      el.focus();
+      if (offset !== null) {
+        const clamped = Math.min(Math.max(0, offset), el.value.length);
+        el.setSelectionRange(clamped, clamped);
+      }
     });
   }, [blocks]);
 
@@ -958,8 +973,30 @@ export function PageBlockEditor({
       }
     }
 
+    if ((e.altKey || ((e.metaKey || e.ctrlKey) && e.shiftKey)) && e.key === "ArrowUp") {
+      e.preventDefault();
+      pendingFocusId.current = block.id;
+      pendingCursorOffset.current = e.currentTarget.selectionStart;
+      moveBlock(block.id, -1);
+      return;
+    }
+    if ((e.altKey || ((e.metaKey || e.ctrlKey) && e.shiftKey)) && e.key === "ArrowDown") {
+      e.preventDefault();
+      pendingFocusId.current = block.id;
+      pendingCursorOffset.current = e.currentTarget.selectionStart;
+      moveBlock(block.id, 1);
+      return;
+    }
+
+    if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "d") {
+      e.preventDefault();
+      duplicateBlock(block.id);
+      return;
+    }
+
     if (e.key === "Enter" && !e.shiftKey) {
       e.preventDefault();
+      const el = e.currentTarget;
       const currentText = "text" in block ? block.text : "";
       const isListType =
         block.type === "bullet" || block.type === "numbered" || block.type === "todo";
@@ -969,43 +1006,179 @@ export function PageBlockEditor({
         return;
       }
 
+      const selStart = el.selectionStart ?? currentText.length;
+      const selEnd = el.selectionEnd ?? selStart;
+      const before = currentText.slice(0, selStart);
+      const after = currentText.slice(selEnd);
+
       const nextType: PageBlockType = isListType ? block.type : "paragraph";
-      insertBlockAfter(block.id, createDefaultBlock(nextType));
+      const created = createDefaultBlock(nextType);
+      const newBlock: PageBlock =
+        "text" in created ? { ...created, text: after } : created;
+
+      pendingFocusId.current = newBlock.id;
+      pendingCursorOffset.current = 0;
+      setBlocks((prev) => {
+        const idx = prev.findIndex((b) => b.id === block.id);
+        if (idx === -1) return [...prev, newBlock];
+        const updatedCurrent =
+          "text" in block ? { ...block, text: before } : block;
+        return [
+          ...prev.slice(0, idx),
+          updatedCurrent,
+          newBlock,
+          ...prev.slice(idx + 1),
+        ];
+      });
       return;
     }
 
     if (e.key === "Backspace") {
+      const el = e.currentTarget;
       const currentText = "text" in block ? block.text : "";
-      if (currentText === "" && blocks.length > 1) {
+      const atStart = el.selectionStart === 0 && el.selectionEnd === 0;
+
+      if (atStart && block.type !== "paragraph") {
         e.preventDefault();
-        if (block.type !== "paragraph") {
-          turnIntoBlock(block.id, "paragraph");
-        } else {
+        pendingCursorOffset.current = 0;
+        turnIntoBlock(block.id, "paragraph");
+        return;
+      }
+
+      if (atStart && blocks.length > 1) {
+        if (currentText === "") {
+          e.preventDefault();
+          const prevIdx = findAdjacentEditableBlockIndex(
+            blocks,
+            index,
+            -1,
+            (id) => Boolean(inputRefs.current[id])
+          );
+          if (prevIdx !== -1) {
+            const prevBlock = blocks[prevIdx]!;
+            pendingCursorOffset.current =
+              "text" in prevBlock ? prevBlock.text.length : 0;
+          }
           deleteBlock(block.id);
+          return;
+        }
+
+        // Merge non-empty paragraph text into the end of the previous text block
+        const prevBlock = blocks[index - 1];
+        if (prevBlock && "text" in prevBlock) {
+          e.preventDefault();
+          const joinOffset = prevBlock.text.length;
+          pendingFocusId.current = prevBlock.id;
+          pendingCursorOffset.current = joinOffset;
+          setBlocks((prev) =>
+            prev
+              .map((b) =>
+                b.id === prevBlock.id && "text" in b
+                  ? { ...b, text: b.text + currentText }
+                  : b
+              )
+              .filter((b) => b.id !== block.id)
+          );
+          return;
+        }
+      }
+    }
+
+    if (e.key === "ArrowUp") {
+      const el = e.currentTarget;
+      if (isCursorOnEdgeLine(el, "first")) {
+        e.preventDefault();
+        const { columnInLine } = getLineColumnInfo(el.value, el.selectionStart);
+        const prevIdx = findAdjacentEditableBlockIndex(
+          blocks,
+          index,
+          -1,
+          (id) => Boolean(inputRefs.current[id])
+        );
+        if (prevIdx !== -1) {
+          const prevEl = inputRefs.current[blocks[prevIdx]!.id];
+          if (prevEl) {
+            placeCursorAtEdgeLine(prevEl, "last", columnInLine);
+          }
+        } else if (titleInputRef.current) {
+          const titleEl = titleInputRef.current;
+          const pos = Math.min(columnInLine, titleEl.value.length);
+          titleEl.focus();
+          titleEl.setSelectionRange(pos, pos);
         }
         return;
       }
     }
 
-    if (e.key === "ArrowUp" && index > 0) {
+    if (e.key === "ArrowDown") {
       const el = e.currentTarget;
-      if (el.selectionStart === 0 && el.selectionEnd === 0) {
-        const prev = blocks[index - 1];
-        if (prev && inputRefs.current[prev.id]) {
+      if (isCursorOnEdgeLine(el, "last")) {
+        const nextIdx = findAdjacentEditableBlockIndex(
+          blocks,
+          index,
+          1,
+          (id) => Boolean(inputRefs.current[id])
+        );
+        if (nextIdx !== -1) {
           e.preventDefault();
-          inputRefs.current[prev.id]?.focus();
+          const { columnInLine } = getLineColumnInfo(el.value, el.selectionEnd);
+          const nextEl = inputRefs.current[blocks[nextIdx]!.id];
+          if (nextEl) {
+            placeCursorAtEdgeLine(nextEl, "first", columnInLine);
+          }
         }
+        return;
       }
     }
 
-    if (e.key === "ArrowDown" && index < blocks.length - 1) {
+    if (e.key === "ArrowLeft") {
       const el = e.currentTarget;
-      if (el.selectionStart === el.value.length && el.selectionEnd === el.value.length) {
-        const next = blocks[index + 1];
-        if (next && inputRefs.current[next.id]) {
-          e.preventDefault();
-          inputRefs.current[next.id]?.focus();
+      if (el.selectionStart === 0 && el.selectionEnd === 0) {
+        e.preventDefault();
+        const prevIdx = findAdjacentEditableBlockIndex(
+          blocks,
+          index,
+          -1,
+          (id) => Boolean(inputRefs.current[id])
+        );
+        if (prevIdx !== -1) {
+          const prevEl = inputRefs.current[blocks[prevIdx]!.id];
+          if (prevEl) {
+            const end = prevEl.value.length;
+            prevEl.focus();
+            prevEl.setSelectionRange(end, end);
+          }
+        } else if (titleInputRef.current) {
+          const titleEl = titleInputRef.current;
+          const end = titleEl.value.length;
+          titleEl.focus();
+          titleEl.setSelectionRange(end, end);
         }
+        return;
+      }
+    }
+
+    if (e.key === "ArrowRight") {
+      const el = e.currentTarget;
+      if (
+        el.selectionStart === el.value.length &&
+        el.selectionEnd === el.value.length
+      ) {
+        const nextIdx = findAdjacentEditableBlockIndex(
+          blocks,
+          index,
+          1,
+          (id) => Boolean(inputRefs.current[id])
+        );
+        if (nextIdx !== -1) {
+          e.preventDefault();
+          const nextEl = inputRefs.current[blocks[nextIdx]!.id];
+          if (nextEl) {
+            nextEl.focus();
+            nextEl.setSelectionRange(0, 0);
+          }
+        }
+        return;
       }
     }
   };
@@ -1270,10 +1443,19 @@ export function PageBlockEditor({
           value={title}
           onChange={(e) => setTitle(e.target.value)}
           onKeyDown={(e) => {
-            if (e.key === "Enter") {
-              e.preventDefault();
-              const firstBlock = blocks[0];
-              if (firstBlock) inputRefs.current[firstBlock.id]?.focus();
+            if (e.key === "Enter" || e.key === "ArrowDown") {
+              const firstIdx = findAdjacentEditableBlockIndex(
+                blocks,
+                -1,
+                1,
+                (id) => Boolean(inputRefs.current[id])
+              );
+              const firstEl = firstIdx !== -1 ? inputRefs.current[blocks[firstIdx]!.id] : null;
+              if (firstEl) {
+                e.preventDefault();
+                const col = e.key === "ArrowDown" ? (e.currentTarget.selectionStart ?? 0) : 0;
+                placeCursorAtEdgeLine(firstEl, "first", col);
+              }
             }
           }}
           maxLength={160}
@@ -1671,12 +1853,62 @@ export function PageBlockEditor({
                       </button>
                     </div>
                     <AutoResizeTextarea
+                      textareaRef={(el) => {
+                        inputRefs.current[block.id] = el;
+                      }}
                       value={block.code}
                       onChange={(v) =>
                         updateBlock(block.id, (b) =>
                           b.type === "code" ? { ...b, code: v } : b
                         )
                       }
+                      onKeyDown={(e) => {
+                        if (e.key === "Tab") {
+                          e.preventDefault();
+                          const el = e.currentTarget;
+                          const start = el.selectionStart;
+                          const end = el.selectionEnd;
+                          const nextCode =
+                            block.code.slice(0, start) + "  " + block.code.slice(end);
+                          updateBlock(block.id, (b) =>
+                            b.type === "code" ? { ...b, code: nextCode } : b
+                          );
+                          requestAnimationFrame(() => {
+                            el.setSelectionRange(start + 2, start + 2);
+                          });
+                          return;
+                        }
+                        if (e.key === "ArrowUp" && isCursorOnEdgeLine(e.currentTarget, "first")) {
+                          e.preventDefault();
+                          const prevIdx = findAdjacentEditableBlockIndex(
+                            blocks,
+                            index,
+                            -1,
+                            (id) => Boolean(inputRefs.current[id])
+                          );
+                          if (prevIdx !== -1) {
+                            const prevEl = inputRefs.current[blocks[prevIdx]!.id];
+                            if (prevEl) placeCursorAtEdgeLine(prevEl, "last", 0);
+                          } else {
+                            titleInputRef.current?.focus();
+                          }
+                        } else if (
+                          e.key === "ArrowDown" &&
+                          isCursorOnEdgeLine(e.currentTarget, "last")
+                        ) {
+                          const nextIdx = findAdjacentEditableBlockIndex(
+                            blocks,
+                            index,
+                            1,
+                            (id) => Boolean(inputRefs.current[id])
+                          );
+                          if (nextIdx !== -1) {
+                            e.preventDefault();
+                            const nextEl = inputRefs.current[blocks[nextIdx]!.id];
+                            if (nextEl) placeCursorAtEdgeLine(nextEl, "first", 0);
+                          }
+                        }
+                      }}
                       onPaste={handlePasteCheck}
                       placeholder="// Write code…"
                       ariaLabel="Code block"
@@ -2048,6 +2280,25 @@ export function PageBlockEditor({
           <span>Insert widget</span>
         </Button>
       </div>
+
+      {/* Clickable empty canvas area below blocks (Notion-style) */}
+      <div
+        onClick={() => {
+          const last = blocks[blocks.length - 1];
+          if (last && last.type === "paragraph" && last.text === "" && inputRefs.current[last.id]) {
+            inputRefs.current[last.id]?.focus();
+            return;
+          }
+          const next = createDefaultBlock("paragraph");
+          if (last) {
+            insertBlockAfter(last.id, next);
+          } else {
+            setBlocks([next]);
+            pendingFocusId.current = next.id;
+          }
+        }}
+        className="min-h-[120px] cursor-text"
+      />
     </div>
   );
 }
