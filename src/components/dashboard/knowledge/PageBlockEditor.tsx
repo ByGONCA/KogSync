@@ -464,6 +464,8 @@ export function PageBlockEditor({
   const [slashIndex, setSlashIndex] = useState(0);
 
   const titleInputRef = useRef<HTMLInputElement | null>(null);
+  const slashMenuRef = useRef<HTMLDivElement | null>(null);
+  const appearanceControlsRef = useRef<HTMLDivElement | null>(null);
   const inputRefs = useRef<Record<string, HTMLTextAreaElement | null>>({});
   const pendingFocusId = useRef<string | null>(null);
   const lastSavedSignatureRef = useRef<string>(
@@ -508,6 +510,53 @@ export function PageBlockEditor({
     },
     [page.id, onUpdatePageMeta]
   );
+
+  useEffect(() => {
+    if (!slashTargetId) return;
+    const onPointerDown = (e: PointerEvent) => {
+      if (slashMenuRef.current && !slashMenuRef.current.contains(e.target as Node)) {
+        setSlashTargetId(null);
+        setSlashQuery("");
+      }
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        setSlashTargetId(null);
+        setSlashQuery("");
+      }
+    };
+    document.addEventListener("pointerdown", onPointerDown);
+    document.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.removeEventListener("pointerdown", onPointerDown);
+      document.removeEventListener("keydown", onKeyDown);
+    };
+  }, [slashTargetId]);
+
+  useEffect(() => {
+    if (!iconPickerOpen && !coverPickerOpen) return;
+    const onPointerDown = (e: PointerEvent) => {
+      if (
+        appearanceControlsRef.current &&
+        !appearanceControlsRef.current.contains(e.target as Node)
+      ) {
+        setIconPickerOpen(false);
+        setCoverPickerOpen(false);
+      }
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        setIconPickerOpen(false);
+        setCoverPickerOpen(false);
+      }
+    };
+    document.addEventListener("pointerdown", onPointerDown);
+    document.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.removeEventListener("pointerdown", onPointerDown);
+      document.removeEventListener("keydown", onKeyDown);
+    };
+  }, [iconPickerOpen, coverPickerOpen]);
 
   // Sync when switching to a different page or when lazy-loaded content arrives
   useEffect(() => {
@@ -1048,7 +1097,7 @@ export function PageBlockEditor({
         </div>
 
         {/* Notion-style Icon + Add Icon / Add Cover Controls */}
-        <div className="relative flex flex-wrap items-center gap-2 pt-1">
+        <div ref={appearanceControlsRef} className="relative flex flex-wrap items-center gap-2 pt-1">
           {icon && (
             <button
               type="button"
@@ -1836,7 +1885,10 @@ export function PageBlockEditor({
 
                 {/* Slash Command Popover (zero-delay hover states per AGENTS.md) */}
                 {slashTargetId === block.id && (
-                  <div className="absolute left-0 top-full z-50 mt-1.5 w-80 rounded-xl border border-border-strong bg-white/95 dark:bg-[#141417]/98 p-2 shadow-2xl ring-1 ring-black/5 dark:ring-white/10">
+                  <div
+                    ref={slashMenuRef}
+                    className="absolute left-0 top-full z-50 mt-1.5 w-80 rounded-xl border border-border-strong bg-white/95 dark:bg-[#141417]/98 p-2 shadow-2xl ring-1 ring-black/5 dark:ring-white/10"
+                  >
                     <div className="mb-1.5 flex items-center justify-between gap-2 border-b border-border-subtle px-2 pb-2 pt-1">
                       <input
                         type="text"
