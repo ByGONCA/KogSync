@@ -10,11 +10,20 @@ import {
   hasForbiddenDataUri,
   PAGE_CONTENT_MAX_BYTES,
 } from "@/lib/knowledge/page-blocks";
+import { isValidPageCoverUrl } from "@/lib/knowledge/appearance";
 
 const CreatePageSchema = z.object({
   id: z.string().uuid().optional(),
   title: z.string().trim().min(1).max(160),
   folderId: z.string().uuid().nullable().optional(),
+  icon: z.string().trim().max(32).nullable().optional(),
+  coverUrl: z
+    .string()
+    .trim()
+    .max(500)
+    .refine(isValidPageCoverUrl, { message: "Invalid cover preset or HTTPS image URL" })
+    .nullable()
+    .optional(),
   excerpt: z.string().trim().max(600).optional(),
   content: z
     .string()
@@ -59,11 +68,9 @@ export async function POST(req: Request) {
       return NextResponse.json({ error: "Invalid page payload" }, { status: 400 });
     }
 
-    const content =
-      parsed.data.content ??
-      `# ${parsed.data.title}\n\nWorkspace page ready for notes and documentation.`;
+    const content = parsed.data.content ?? "";
     const excerpt =
-      parsed.data.excerpt ?? extractPlainExcerpt(content, 240);
+      parsed.data.excerpt ?? (content ? extractPlainExcerpt(content, 240) : "");
 
     const supabase = await createClient();
     const { data, error } = await supabase
@@ -73,11 +80,13 @@ export async function POST(req: Request) {
         workspace_id: workspace.id,
         title: parsed.data.title,
         folder_id: parsed.data.folderId ?? null,
+        icon: parsed.data.icon ?? null,
+        cover_url: parsed.data.coverUrl ?? null,
         excerpt,
         content,
         starred: false,
       })
-      .select("id, title, folder_id, excerpt, content, starred, updated_at")
+      .select("id, title, folder_id, icon, cover_url, excerpt, content, starred, updated_at")
       .single();
 
     if (error || !data) {

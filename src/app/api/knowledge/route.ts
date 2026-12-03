@@ -124,7 +124,7 @@ export async function GET() {
     let pagesQuery = supabase
       .from("knowledge_pages")
       .select(
-        "id, title, folder_id, excerpt, starred, visibility, ai_indexable, verified_at, verified_by, verified_until, created_by, updated_at"
+        "id, title, folder_id, excerpt, icon, cover_url, starred, visibility, ai_indexable, verified_at, verified_by, verified_until, created_by, updated_at"
       )
       .eq("workspace_id", workspace.id)
       .order("updated_at", { ascending: false })
@@ -167,7 +167,7 @@ export async function GET() {
         supabase
           .from("knowledge_pages")
           .select(
-            "id, title, folder_id, excerpt, starred, visibility, ai_indexable, verified_at, verified_by, verified_until, created_by, updated_at"
+            "id, title, folder_id, excerpt, icon, cover_url, starred, visibility, ai_indexable, verified_at, verified_by, verified_until, created_by, updated_at"
           )
           .eq("workspace_id", workspace.id)
           .order("updated_at", { ascending: false })

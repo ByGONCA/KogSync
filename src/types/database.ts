@@ -663,10 +663,12 @@ export type Database = {
         Row: {
           ai_indexable: boolean
           content: string
+          cover_url: string | null
           created_at: string
           created_by: string
           excerpt: string
           folder_id: string | null
+          icon: string | null
           id: string
           starred: boolean
           title: string
@@ -680,10 +682,12 @@ export type Database = {
         Insert: {
           ai_indexable?: boolean
           content?: string
+          cover_url?: string | null
           created_at?: string
           created_by?: string
           excerpt?: string
           folder_id?: string | null
+          icon?: string | null
           id?: string
           starred?: boolean
           title: string
@@ -697,10 +701,12 @@ export type Database = {
         Update: {
           ai_indexable?: boolean
           content?: string
+          cover_url?: string | null
           created_at?: string
           created_by?: string
           excerpt?: string
           folder_id?: string | null
+          icon?: string | null
           id?: string
           starred?: boolean
           title?: string

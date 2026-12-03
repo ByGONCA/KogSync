@@ -20,6 +20,7 @@ import {
   Heading1,
   Heading2,
   Heading3,
+  Image as ImageIcon,
   Info,
   Lightbulb,
   List,
@@ -27,10 +28,12 @@ import {
   Minus,
   Plus,
   Quote,
+  Smile,
   StickyNote,
   Table2,
   Trash2,
   Type,
+  X,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
@@ -60,6 +63,12 @@ import type { KnowledgePage } from "./types";
 import { PageWidgetBlock } from "./PageWidgetBlock";
 import { PageDatabaseBlock } from "./PageDatabaseBlock";
 import { PageGovernanceBar } from "./PageGovernanceBar";
+import {
+  isValidPageCoverUrl,
+  PAGE_COVER_PRESETS,
+  PAGE_ICON_PRESETS,
+  resolvePageCoverGradient,
+} from "@/lib/knowledge/appearance";
 
 interface PageBlockEditorProps {
   page: KnowledgePage;
@@ -70,6 +79,8 @@ interface PageBlockEditorProps {
     updates: { title?: string; content?: string; excerpt?: string }
   ) => Promise<{ ok: boolean; error?: string }>;
   onUpdatePageMeta?: (patch: {
+    icon?: string | null;
+    coverUrl?: string | null;
     visibility?: "workspace" | "owner_only";
     verifiedAt?: string | null;
     verifiedUntil?: string | null;
@@ -430,6 +441,12 @@ export function PageBlockEditor({
     page.content ?? `# ${page.title}\n\n${page.excerpt || ""}`.trim();
 
   const [title, setTitle] = useState(page.title);
+  const [icon, setIcon] = useState<string | null>(page.icon ?? null);
+  const [coverUrl, setCoverUrl] = useState<string | null>(page.coverUrl ?? null);
+  const [iconPickerOpen, setIconPickerOpen] = useState(false);
+  const [coverPickerOpen, setCoverPickerOpen] = useState(false);
+  const [customCoverInput, setCustomCoverInput] = useState("");
+  const [coverError, setCoverError] = useState<string | null>(null);
   const [blocks, setBlocks] = useState<PageBlock[]>(() =>
     parseMarkdownToBlocks(initialContent)
   );
@@ -446,6 +463,7 @@ export function PageBlockEditor({
   const [slashQuery, setSlashQuery] = useState("");
   const [slashIndex, setSlashIndex] = useState(0);
 
+  const titleInputRef = useRef<HTMLInputElement | null>(null);
   const inputRefs = useRef<Record<string, HTMLTextAreaElement | null>>({});
   const pendingFocusId = useRef<string | null>(null);
   const lastSavedSignatureRef = useRef<string>(
@@ -454,6 +472,42 @@ export function PageBlockEditor({
   const saveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const latestStateRef = useRef({ title, blocks, pageId: page.id });
   latestStateRef.current = { title, blocks, pageId: page.id };
+
+  useEffect(() => {
+    setIcon(page.icon ?? null);
+    setCoverUrl(page.coverUrl ?? null);
+    setIconPickerOpen(false);
+    setCoverPickerOpen(false);
+    setCoverError(null);
+    if (page.title === "Untitled" && (page.content ?? "").trim() === "") {
+      requestAnimationFrame(() => {
+        titleInputRef.current?.focus();
+        titleInputRef.current?.select();
+      });
+    }
+  }, [page.id, page.icon, page.coverUrl, page.title, page.content]);
+
+  const persistAppearance = useCallback(
+    async (patch: { icon?: string | null; coverUrl?: string | null }) => {
+      if (patch.icon !== undefined) setIcon(patch.icon);
+      if (patch.coverUrl !== undefined) setCoverUrl(patch.coverUrl);
+      onUpdatePageMeta?.(patch);
+      try {
+        const res = await fetch(`/api/knowledge/pages/${page.id}`, {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(patch),
+        });
+        if (!res.ok) {
+          const data = await res.json().catch(() => ({}));
+          setCoverError(typeof data.error === "string" ? data.error : "Failed to save appearance");
+        }
+      } catch {
+        setCoverError("Failed to save appearance");
+      }
+    },
+    [page.id, onUpdatePageMeta]
+  );
 
   // Sync when switching to a different page or when lazy-loaded content arrives
   useEffect(() => {
@@ -893,11 +947,49 @@ export function PageBlockEditor({
   };
 
   let numberedCounter = 0;
+  const coverGradient = resolvePageCoverGradient(coverUrl);
 
   return (
     <div className="mx-auto w-[90%] max-w-5xl space-y-6 pb-20">
+      {/* Notion-style Cover Image / Gradient Banner */}
+      {coverUrl && (
+        <div className="group/cover relative h-40 w-full overflow-hidden rounded-2xl border border-border-subtle">
+          {coverGradient ? (
+            <div className="h-full w-full" style={{ background: coverGradient }} />
+          ) : (
+            // eslint-disable-next-line @next/next/no-img-element
+            <img
+              src={coverUrl}
+              alt="Page cover"
+              referrerPolicy="no-referrer"
+              className="h-full w-full object-cover"
+            />
+          )}
+          <div className="absolute bottom-2.5 right-2.5 flex items-center gap-1.5 opacity-0 transition-opacity group-hover/cover:opacity-100 focus-within:opacity-100">
+            <button
+              type="button"
+              onClick={() => {
+                setCoverPickerOpen((v) => !v);
+                setIconPickerOpen(false);
+              }}
+              className="rounded-lg border border-white/20 bg-black/60 px-2.5 py-1 text-[11px] font-medium text-white hover:bg-black/80 cursor-pointer"
+            >
+              Change cover
+            </button>
+            <button
+              type="button"
+              aria-label="Remove cover"
+              onClick={() => void persistAppearance({ coverUrl: null })}
+              className="rounded-lg border border-white/20 bg-black/60 p-1 text-white hover:bg-black/80 cursor-pointer"
+            >
+              <X className="h-3.5 w-3.5" />
+            </button>
+          </div>
+        </div>
+      )}
+
       {/* Page Title & Save Status Bar */}
-      <div className="space-y-2 border-b border-border-subtle pb-4">
+      <div className="group/header space-y-2 border-b border-border-subtle pb-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2 font-mono tabular-nums text-[11px] text-fg-subtle">
             <span>Updated {page.updatedAt}</span>
@@ -955,12 +1047,173 @@ export function PageBlockEditor({
           </div>
         </div>
 
+        {/* Notion-style Icon + Add Icon / Add Cover Controls */}
+        <div className="relative flex flex-wrap items-center gap-2 pt-1">
+          {icon && (
+            <button
+              type="button"
+              aria-label="Change page icon"
+              onClick={() => {
+                setIconPickerOpen((v) => !v);
+                setCoverPickerOpen(false);
+              }}
+              className="flex h-11 w-11 items-center justify-center rounded-xl border border-border-subtle bg-elevated text-2xl hover:border-border-strong cursor-pointer"
+            >
+              {icon}
+            </button>
+          )}
+          <div
+            className={`flex items-center gap-1.5 text-xs text-fg-muted transition-opacity ${
+              icon && coverUrl
+                ? "opacity-0 group-hover/header:opacity-100 focus-within:opacity-100"
+                : "opacity-80 hover:opacity-100"
+            }`}
+          >
+            <button
+              type="button"
+              onClick={() => {
+                setIconPickerOpen((v) => !v);
+                setCoverPickerOpen(false);
+              }}
+              className="inline-flex items-center gap-1 rounded-md px-2 py-1 hover:bg-elevated hover:text-fg-default cursor-pointer"
+            >
+              <Smile className="h-3.5 w-3.5" />
+              <span>{icon ? "Change icon" : "Add icon"}</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setCoverPickerOpen((v) => !v);
+                setIconPickerOpen(false);
+              }}
+              className="inline-flex items-center gap-1 rounded-md px-2 py-1 hover:bg-elevated hover:text-fg-default cursor-pointer"
+            >
+              <ImageIcon className="h-3.5 w-3.5" />
+              <span>{coverUrl ? "Change cover" : "Add cover"}</span>
+            </button>
+          </div>
+
+          {iconPickerOpen && (
+            <div className="absolute left-0 top-full z-50 mt-1.5 w-64 rounded-xl border border-border-strong bg-white/95 dark:bg-[#141417]/98 p-3 shadow-2xl ring-1 ring-black/5 dark:ring-white/10 space-y-2">
+              <div className="flex items-center justify-between text-[11px] font-medium text-fg-muted">
+                <span>Choose an icon</span>
+                {icon && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      void persistAppearance({ icon: null });
+                      setIconPickerOpen(false);
+                    }}
+                    className="text-fg-subtle hover:text-status-error cursor-pointer"
+                  >
+                    Remove
+                  </button>
+                )}
+              </div>
+              <div className="grid grid-cols-7 gap-1">
+                {PAGE_ICON_PRESETS.map((emoji) => (
+                  <button
+                    key={emoji}
+                    type="button"
+                    onClick={() => {
+                      void persistAppearance({ icon: emoji });
+                      setIconPickerOpen(false);
+                    }}
+                    className="flex h-8 w-8 items-center justify-center rounded-lg text-lg hover:bg-elevated cursor-pointer"
+                  >
+                    {emoji}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {coverPickerOpen && (
+            <div className="absolute left-0 top-full z-50 mt-1.5 w-80 rounded-xl border border-border-strong bg-white/95 dark:bg-[#141417]/98 p-3 shadow-2xl ring-1 ring-black/5 dark:ring-white/10 space-y-3">
+              <div className="flex items-center justify-between text-[11px] font-medium text-fg-muted">
+                <span>Background cover</span>
+                {coverUrl && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      void persistAppearance({ coverUrl: null });
+                      setCoverPickerOpen(false);
+                    }}
+                    className="text-fg-subtle hover:text-status-error cursor-pointer"
+                  >
+                    Remove
+                  </button>
+                )}
+              </div>
+              <div className="grid grid-cols-3 gap-1.5">
+                {PAGE_COVER_PRESETS.map((preset) => (
+                  <button
+                    key={preset.id}
+                    type="button"
+                    title={preset.label}
+                    onClick={() => {
+                      setCoverError(null);
+                      void persistAppearance({ coverUrl: preset.id });
+                      setCoverPickerOpen(false);
+                    }}
+                    className={`h-10 rounded-lg border transition-transform hover:scale-[1.02] cursor-pointer ${
+                      coverUrl === preset.id ? "border-brand-primary ring-2 ring-brand-primary/40" : "border-border-subtle"
+                    }`}
+                    style={{ background: preset.gradient }}
+                  />
+                ))}
+              </div>
+              <div className="flex gap-1.5">
+                <input
+                  type="url"
+                  value={customCoverInput}
+                  onChange={(e) => setCustomCoverInput(e.target.value)}
+                  placeholder="https://... image URL"
+                  aria-label="Custom cover image URL"
+                  className="flex-1 rounded-lg border border-border-subtle bg-elevated px-2.5 py-1.5 text-xs text-fg-default"
+                />
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="secondary"
+                  onClick={() => {
+                    const trimmed = customCoverInput.trim();
+                    if (!trimmed || !isValidPageCoverUrl(trimmed)) {
+                      setCoverError("Enter a valid https:// image URL.");
+                      return;
+                    }
+                    setCoverError(null);
+                    void persistAppearance({ coverUrl: trimmed });
+                    setCustomCoverInput("");
+                    setCoverPickerOpen(false);
+                  }}
+                >
+                  Apply
+                </Button>
+              </div>
+              {coverError && (
+                <p role="alert" className="text-[11px] text-status-error">
+                  {coverError}
+                </p>
+              )}
+            </div>
+          )}
+        </div>
+
         <input
+          ref={titleInputRef}
           type="text"
           value={title}
           onChange={(e) => setTitle(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === "Enter") {
+              e.preventDefault();
+              const firstBlock = blocks[0];
+              if (firstBlock) inputRefs.current[firstBlock.id]?.focus();
+            }
+          }}
           maxLength={160}
-          placeholder="Untitled page"
+          placeholder="Untitled"
           aria-label="Page title"
           className="w-full bg-transparent text-3xl font-bold tracking-tight text-fg-default placeholder:text-fg-subtle/50 focus:outline-none"
         />
@@ -1583,15 +1836,15 @@ export function PageBlockEditor({
 
                 {/* Slash Command Popover (zero-delay hover states per AGENTS.md) */}
                 {slashTargetId === block.id && (
-                  <div className="absolute left-0 top-full z-40 mt-1 w-80 rounded-xl border border-border-strong bg-surface p-1.5 shadow-xl">
-                    <div className="mb-1 flex items-center justify-between border-b border-border-subtle px-2 py-1">
+                  <div className="absolute left-0 top-full z-50 mt-1.5 w-80 rounded-xl border border-border-strong bg-white/95 dark:bg-[#141417]/98 p-2 shadow-2xl ring-1 ring-black/5 dark:ring-white/10">
+                    <div className="mb-1.5 flex items-center justify-between gap-2 border-b border-border-subtle px-2 pb-2 pt-1">
                       <input
                         type="text"
                         value={slashQuery}
                         onChange={(e) => setSlashQuery(e.target.value)}
                         placeholder="Filter blocks & widgets…"
                         aria-label="Filter blocks and widgets"
-                        className="w-full bg-transparent text-xs text-fg-default placeholder:text-fg-subtle focus:outline-none"
+                        className="w-full bg-transparent text-xs font-medium text-fg-default placeholder:text-fg-subtle focus:outline-none"
                       />
                       <button
                         type="button"
@@ -1599,7 +1852,7 @@ export function PageBlockEditor({
                           setSlashTargetId(null);
                           setSlashQuery("");
                         }}
-                        className="text-[11px] text-fg-subtle hover:text-fg-default cursor-pointer"
+                        className="shrink-0 rounded border border-border-subtle bg-elevated px-1.5 py-0.5 font-mono text-[10px] text-fg-muted hover:text-fg-default cursor-pointer"
                       >
                         Esc
                       </button>
@@ -1607,7 +1860,7 @@ export function PageBlockEditor({
                     <div
                       role="listbox"
                       aria-label="Insert block"
-                      className="max-h-72 overflow-y-auto [contain:content] space-y-0.5"
+                      className="max-h-72 overflow-y-auto [contain:content] space-y-0.5 pr-0.5"
                     >
                       {filteredSlashCommands.length === 0 ? (
                         <p className="px-2 py-3 text-center text-xs text-fg-subtle">
@@ -1624,10 +1877,12 @@ export function PageBlockEditor({
                               onClick={() => handleApplySlashCommand(item)}
                               onMouseEnter={() => setSlashIndex(idx)}
                               className={`flex w-full items-center gap-2.5 rounded-lg px-2 py-1.5 text-left cursor-pointer ${
-                                active ? "bg-elevated text-fg-default" : "text-fg-muted"
+                                active
+                                  ? "bg-zinc-100 dark:bg-white/10 text-fg-default"
+                                  : "text-fg-muted"
                               }`}
                             >
-                              <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md border border-border-subtle bg-surface">
+                              <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md border border-border-subtle bg-zinc-50 dark:bg-white/5 text-fg-default">
                                 <Icon strokeWidth={1.5} className="h-3.5 w-3.5" />
                               </div>
                               <div className="min-w-0 flex-1">
@@ -1635,7 +1890,7 @@ export function PageBlockEditor({
                                   <span className="truncate text-xs font-medium text-fg-default">
                                     {item.label}
                                   </span>
-                                  <span className="text-[10px] text-fg-subtle">
+                                  <span className="rounded bg-zinc-100 dark:bg-white/5 px-1.5 py-0.5 text-[10px] text-fg-subtle">
                                     {item.category}
                                   </span>
                                 </div>

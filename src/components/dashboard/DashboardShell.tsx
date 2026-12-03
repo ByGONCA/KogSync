@@ -174,6 +174,8 @@ export function DashboardShell({
               folder_id: string | null;
               excerpt: string;
               content: string;
+              icon?: string | null;
+              cover_url?: string | null;
               starred: boolean;
               visibility?: "workspace" | "owner_only";
               ai_indexable?: boolean;
@@ -206,6 +208,8 @@ export function DashboardShell({
                 starred: p.starred,
                 excerpt: p.excerpt,
                 content: p.content,
+                icon: p.icon ?? null,
+                coverUrl: p.cover_url ?? null,
                 visibility: p.visibility ?? "workspace",
                 aiIndexable: p.ai_indexable ?? true,
                 verifiedAt: p.verified_at ?? null,
@@ -361,8 +365,10 @@ export function DashboardShell({
       updatedAt: "Just now",
       updatedOrder: 0,
       starred: false,
-      excerpt: "Workspace page ready for notes and documentation.",
-      content: `# ${title}\n\nWorkspace page ready for notes and documentation.`,
+      excerpt: "",
+      content: "",
+      icon: null,
+      coverUrl: null,
     };
     setPages((prev) => [optimistic, ...prev.map((p) => ({ ...p, updatedOrder: p.updatedOrder + 1 }))]);
     handleSelectKnowledge({ kind: "page", pageId });
@@ -375,6 +381,8 @@ export function DashboardShell({
           id: pageId,
           title,
           folderId: folderId || null,
+          content: "",
+          excerpt: "",
         }),
       });
       if (res.ok) {
@@ -812,7 +820,7 @@ export function DashboardShell({
                   setKnowledgeModal({ type: "create-folder", parentId })
                 }
                 onOpenCreatePage={(folderId) =>
-                  setKnowledgeModal({ type: "create-page", folderId })
+                  void handleCreatePage("Untitled", folderId)
                 }
                 onOpenRename={(target) =>
                   setKnowledgeModal({
