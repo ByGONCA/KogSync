@@ -355,6 +355,8 @@ function AutoResizeTextarea({
   onChange,
   onKeyDown,
   onPaste,
+  onFocus,
+  onBlur,
   placeholder,
   className,
   textareaRef,
@@ -364,6 +366,8 @@ function AutoResizeTextarea({
   onChange: (val: string) => void;
   onKeyDown?: (e: React.KeyboardEvent<HTMLTextAreaElement>) => void;
   onPaste?: (e: React.ClipboardEvent<HTMLTextAreaElement>) => void;
+  onFocus?: () => void;
+  onBlur?: () => void;
   placeholder?: string;
   className?: string;
   textareaRef?: (el: HTMLTextAreaElement | null) => void;
@@ -389,6 +393,8 @@ function AutoResizeTextarea({
       onChange={(e) => onChange(e.target.value)}
       onKeyDown={onKeyDown}
       onPaste={onPaste}
+      onFocus={onFocus}
+      onBlur={onBlur}
       placeholder={placeholder}
       aria-label={ariaLabel}
       className={`w-full resize-none overflow-hidden bg-transparent focus:outline-none ${className ?? ""}`}
@@ -462,6 +468,7 @@ export function PageBlockEditor({
   const [slashTargetId, setSlashTargetId] = useState<string | null>(null);
   const [slashQuery, setSlashQuery] = useState("");
   const [slashIndex, setSlashIndex] = useState(0);
+  const [focusedBlockId, setFocusedBlockId] = useState<string | null>(null);
 
   const titleInputRef = useRef<HTMLInputElement | null>(null);
   const slashMenuRef = useRef<HTMLDivElement | null>(null);
@@ -1386,10 +1393,16 @@ export function PageBlockEditor({
                     onChange={(v) => handleTextChange(block, v)}
                     onKeyDown={(e) => handleTextKeyDown(e, block, index)}
                     onPaste={handlePasteCheck}
+                    onFocus={() => setFocusedBlockId(block.id)}
+                    onBlur={() =>
+                      setFocusedBlockId((prev) => (prev === block.id ? null : prev))
+                    }
                     placeholder={
-                      index === 0
-                        ? "Write something, or press '/' for commands and widgets…"
-                        : "Type '/' for commands…"
+                      focusedBlockId === block.id
+                        ? "Type '/' for commands…"
+                        : blocks.length === 1 && index === 0
+                          ? "Write something, or press '/' for commands and widgets…"
+                          : ""
                     }
                     ariaLabel="Paragraph block"
                     className="py-1 text-sm leading-relaxed text-fg-default placeholder:text-fg-subtle/50"
