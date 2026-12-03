@@ -513,6 +513,14 @@ export function PageBlockEditor({
 
   useEffect(() => {
     if (!slashTargetId) return;
+    const activeEl = slashMenuRef.current?.querySelector<HTMLElement>(
+      '[data-slash-active="true"]'
+    );
+    activeEl?.scrollIntoView({ block: "nearest" });
+  }, [slashIndex, slashTargetId]);
+
+  useEffect(() => {
+    if (!slashTargetId) return;
     const onPointerDown = (e: PointerEvent) => {
       if (slashMenuRef.current && !slashMenuRef.current.contains(e.target as Node)) {
         setSlashTargetId(null);
@@ -1893,7 +1901,29 @@ export function PageBlockEditor({
                       <input
                         type="text"
                         value={slashQuery}
-                        onChange={(e) => setSlashQuery(e.target.value)}
+                        onChange={(e) => {
+                          setSlashQuery(e.target.value);
+                          setSlashIndex(0);
+                        }}
+                        onKeyDown={(e) => {
+                          if (filteredSlashCommands.length === 0) return;
+                          if (e.key === "ArrowDown") {
+                            e.preventDefault();
+                            setSlashIndex((i) => (i + 1) % filteredSlashCommands.length);
+                          } else if (e.key === "ArrowUp") {
+                            e.preventDefault();
+                            setSlashIndex(
+                              (i) =>
+                                (i - 1 + filteredSlashCommands.length) %
+                                filteredSlashCommands.length
+                            );
+                          } else if (e.key === "Enter") {
+                            e.preventDefault();
+                            const chosen =
+                              filteredSlashCommands[slashIndex] ?? filteredSlashCommands[0];
+                            if (chosen) handleApplySlashCommand(chosen);
+                          }
+                        }}
                         placeholder="Filter blocks & widgets…"
                         aria-label="Filter blocks and widgets"
                         className="w-full bg-transparent text-xs font-medium text-fg-default placeholder:text-fg-subtle focus:outline-none"
@@ -1926,6 +1956,9 @@ export function PageBlockEditor({
                             <button
                               key={item.id}
                               type="button"
+                              role="option"
+                              aria-selected={active}
+                              data-slash-active={active ? "true" : undefined}
                               onClick={() => handleApplySlashCommand(item)}
                               onMouseEnter={() => setSlashIndex(idx)}
                               className={`flex w-full items-center gap-2.5 rounded-lg px-2 py-1.5 text-left cursor-pointer ${
