@@ -967,43 +967,119 @@ export function WidgetChartRenderer({
     );
   }
 
-  // 7. Activity Heatmap Grid with Cell Hover Readout
+  // 7. Activity Heatmap Grid with Column Headers, Intensity Legend & Hover Readout
   if (widget.widget_type === "heatmap") {
     const vals = primarySeries.values;
     const maxVal = Math.max(...vals, 1);
+    const totalVal = vals.reduce((acc, v) => acc + v, 0);
     const padded =
       vals.length >= 35 ? vals.slice(0, 35) : [...vals, ...Array(35 - vals.length).fill(2)];
+    const dayLabels = Array.from({ length: 7 }, (_, i) => data.labels[i] ?? `D${i + 1}`);
+    const weeks = Array.from({ length: 5 }, (_, w) => padded.slice(w * 7, w * 7 + 7));
+    const steps = [0.12, 0.28, 0.48, 0.72, 0.96];
+    const stepOpacity = (v: number) => {
+      if (v <= 0) return steps[0];
+      const ratio = v / maxVal;
+      if (ratio >= 0.8) return steps[4];
+      if (ratio >= 0.55) return steps[3];
+      if (ratio >= 0.3) return steps[2];
+      return steps[1];
+    };
 
     return (
       <div className="relative space-y-2.5" onMouseLeave={() => setHoveredIdx(null)}>
-        <ChartReveal chartType="heatmap">
-        <div className="grid grid-cols-7 gap-1.5">
-          {padded.map((v, idx) => {
-            const intensity = Math.max(0.14, v / maxVal);
-            const isActive = hoveredIdx === idx;
-            return (
-              <div
-                key={idx}
-                onMouseEnter={() => setHoveredIdx(idx)}
-                style={{
-                  backgroundColor: primaryColor,
-                  opacity: hoveredIdx !== null && !isActive ? intensity * 0.45 : intensity,
-                }}
-                className={`h-5 rounded-sm cursor-pointer ${
-                  isActive ? "ring-2 ring-fg-default scale-105" : ""
+        {/* Column Day Headers */}
+        <div className="grid grid-cols-[24px_1fr] items-center gap-2">
+          <span />
+          <div className="grid grid-cols-7 gap-1.5 text-center">
+            {dayLabels.map((lbl, i) => (
+              <span
+                key={i}
+                className={`text-[10px] font-medium truncate ${
+                  hoveredIdx !== null && hoveredIdx % 7 === i
+                    ? "text-fg-default"
+                    : "text-fg-subtle"
                 }`}
-              />
-            );
-          })}
+              >
+                {lbl}
+              </span>
+            ))}
+          </div>
         </div>
+
+        {/* 5-Week x 7-Day Matrix */}
+        <ChartReveal chartType="heatmap">
+          <div className="space-y-1.5">
+            {weeks.map((weekVals, wIdx) => (
+              <div key={wIdx} className="grid grid-cols-[24px_1fr] items-center gap-2">
+                <span
+                  className={`text-[10px] tabular-nums text-right ${
+                    hoveredIdx !== null && Math.floor(hoveredIdx / 7) === wIdx
+                      ? "font-medium text-fg-default"
+                      : "text-fg-subtle"
+                  }`}
+                >
+                  W{wIdx + 1}
+                </span>
+                <div className="grid grid-cols-7 gap-1.5">
+                  {weekVals.map((v, dIdx) => {
+                    const idx = wIdx * 7 + dIdx;
+                    const opacity = stepOpacity(v);
+                    const isActive = hoveredIdx === idx;
+                    const dayName = dayLabels[dIdx];
+                    return (
+                      <div
+                        key={idx}
+                        title={`${dayName} · Week ${wIdx + 1}: ${formatValue(v, data.unit)}`}
+                        onMouseEnter={() => setHoveredIdx(idx)}
+                        style={{
+                          backgroundColor: primaryColor,
+                          opacity: hoveredIdx !== null && !isActive ? opacity * 0.4 : opacity,
+                        }}
+                        className={`h-6 rounded-[5px] border border-fg-default/[0.07] cursor-pointer transition-transform duration-150 ${
+                          isActive ? "ring-1 ring-fg-default scale-[1.04]" : ""
+                        }`}
+                      />
+                    );
+                  })}
+                </div>
+              </div>
+            ))}
+          </div>
         </ChartReveal>
-        <div className="flex items-center justify-between text-[10px] text-fg-subtle">
-          <span>
-            {hoveredIdx !== null
-              ? `${data.labels[hoveredIdx % 7] ?? `Day ${(hoveredIdx % 7) + 1}`} (Wk ${Math.floor(hoveredIdx / 7) + 1}): ${formatValue(padded[hoveredIdx], data.unit)}`
-              : data.labels.slice(0, 7).join(" · ")}
-          </span>
-          <span>Peak: {formatValue(maxVal, data.unit)}</span>
+
+        {/* Footer: Active Cell Readout + Legend */}
+        <div className="flex flex-wrap items-center justify-between gap-2 pt-1 text-[10px] text-fg-subtle">
+          <div className="flex items-center gap-2 min-w-0">
+            {hoveredIdx !== null ? (
+              <span className="inline-flex items-center gap-1.5 rounded-md border border-border-subtle bg-elevated px-2 py-0.5 font-medium text-fg-default tabular-nums">
+                <span
+                  className="h-2 w-2 rounded-xs"
+                  style={{ backgroundColor: primaryColor }}
+                />
+                {dayLabels[hoveredIdx % 7]} · W{Math.floor(hoveredIdx / 7) + 1}:{" "}
+                {formatValue(padded[hoveredIdx], data.unit)}
+              </span>
+            ) : (
+              <span className="tabular-nums">
+                Total: <strong className="font-medium text-fg-default">{formatValue(totalVal, data.unit)}</strong>
+                {" · "}
+                Peak: <strong className="font-medium text-fg-default">{formatValue(maxVal, data.unit)}</strong>
+              </span>
+            )}
+          </div>
+
+          <div className="flex items-center gap-1">
+            <span>Less</span>
+            {steps.map((op, i) => (
+              <span
+                key={i}
+                className="h-2.5 w-2.5 rounded-[3px] border border-fg-default/[0.08]"
+                style={{ backgroundColor: primaryColor, opacity: op }}
+              />
+            ))}
+            <span>More</span>
+          </div>
         </div>
       </div>
     );
