@@ -4163,91 +4163,6 @@ export function SettingsHealthView({
                   </div>
                 </div>
 
-                {/* Quick Connect Ecosystems (One-click OAuth bundle per account) */}
-                {integrationFilter === "All" && !integrationQuery.trim() && (
-                  <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-                    {([
-                      {
-                        ecosystem: "google_workspace" as const,
-                        entryProvider: "gmail",
-                        title: "Google Workspace Suite",
-                        subtitle: "Gmail, Calendar, Meet, Drive, Docs & Sheets with one account",
-                        logos: ["/Logos/google-gmail.svg", "/Logos/google-calendar.svg", "/Logos/google-drive.svg"],
-                      },
-                      {
-                        ecosystem: "microsoft365" as const,
-                        entryProvider: "outlook",
-                        title: "Microsoft 365 Suite",
-                        subtitle: "Outlook Mail, Calendar, Teams, OneDrive & SharePoint with one account",
-                        logos: ["/Logos/microsoft.svg", "/Logos/outlook.svg", "/Logos/microsoft-onedrive.svg"],
-                      },
-                    ] as const).map((suite) => {
-                      const suiteApps = INTEGRATION_CATALOG.filter(
-                        (c) => c.ecosystem === suite.ecosystem
-                      );
-                      const connectedCount = suiteApps.filter(
-                        (c) => workspaceIntegrations[c.id]?.status === "connected"
-                      ).length;
-                      const allConnected = connectedCount === suiteApps.length && suiteApps.length > 0;
-                      const ready = Boolean(oauthReady[suite.entryProvider]);
-                      return (
-                        <div
-                          key={suite.ecosystem}
-                          className="flex items-center justify-between gap-3 rounded-xl border border-border-subtle bg-surface p-3.5"
-                        >
-                          <div className="min-w-0">
-                            <div className="flex items-center gap-2">
-                              <div className="flex items-center gap-1.5 shrink-0">
-                                {suite.logos.map((src) => (
-                                  <img
-                                    key={src}
-                                    src={src}
-                                    alt=""
-                                    className="h-4 w-4 object-contain"
-                                  />
-                                ))}
-                              </div>
-                              <h3 className="text-xs font-semibold text-fg-default truncate">
-                                {suite.title}
-                              </h3>
-                            </div>
-                            <p className="mt-1 text-[11px] text-fg-subtle line-clamp-1">
-                              {suite.subtitle}
-                            </p>
-                          </div>
-                          {isOwner && (
-                            <button
-                              type="button"
-                              disabled={!ready}
-                              onClick={() =>
-                                void handleStartOAuth(
-                                  suite.entryProvider,
-                                  undefined,
-                                  suite.ecosystem
-                                )
-                              }
-                              title={
-                                ready
-                                  ? `Connect all ${suiteApps.length} apps with one account`
-                                  : `Configure OAuth credentials to enable ${suite.title}`
-                              }
-                              className={`shrink-0 rounded-lg px-2.5 py-1.5 text-[11px] font-medium transition cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed ${
-                                allConnected
-                                  ? "border border-emerald-500/30 bg-emerald-500/10 text-emerald-400 hover:bg-emerald-500/15"
-                                  : "border border-border-strong bg-elevated text-fg-default hover:bg-surface"
-                              }`}
-                            >
-                              {allConnected
-                                ? `Connected (${connectedCount}/${suiteApps.length})`
-                                : `Connect all ${suiteApps.length}`}
-                            </button>
-                          )}
-                        </div>
-                      );
-                    })}
-                  </div>
-                )}
-
                 {/* Categorized Sections */}
                 <div className="space-y-8">
                   {INTEGRATION_CATEGORIES.filter(
@@ -4268,13 +4183,60 @@ export function SettingsHealthView({
 
                     if (items.length === 0) return null;
 
+                    const bundleMeta =
+                      category === "Google Workspace"
+                        ? { ecosystem: "google_workspace" as const, entryProvider: "gmail" }
+                        : category === "Microsoft 365"
+                          ? { ecosystem: "microsoft365" as const, entryProvider: "outlook" }
+                          : null;
+                    const bundleApps = bundleMeta
+                      ? INTEGRATION_CATALOG.filter((c) => c.ecosystem === bundleMeta.ecosystem)
+                      : [];
+                    const bundleConnectedCount = bundleApps.filter(
+                      (c) => workspaceIntegrations[c.id]?.status === "connected"
+                    ).length;
+                    const bundleAllConnected =
+                      bundleApps.length > 0 && bundleConnectedCount === bundleApps.length;
+                    const bundleReady = bundleMeta
+                      ? Boolean(oauthReady[bundleMeta.entryProvider])
+                      : false;
+
                     return (
                       <section
                         key={category}
                         id={`int-cat-${category.toLowerCase().replace(/\s+/g, "-")}`}
                         className="space-y-3 scroll-mt-16"
                       >
-                        <h3 className="text-xs font-semibold text-fg-default">{category}</h3>
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <h3 className="text-xs font-semibold text-fg-default">{category}</h3>
+                          {bundleMeta && isOwner && (
+                            <button
+                              type="button"
+                              disabled={!bundleReady}
+                              onClick={() =>
+                                void handleStartOAuth(
+                                  bundleMeta.entryProvider,
+                                  undefined,
+                                  bundleMeta.ecosystem
+                                )
+                              }
+                              title={
+                                bundleReady
+                                  ? `Connect all ${bundleApps.length} ${category} apps with one account`
+                                  : `Configure OAuth credentials to enable ${category}`
+                              }
+                              className={`shrink-0 rounded-lg px-2.5 py-1 text-[11px] font-medium transition cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed ${
+                                bundleAllConnected
+                                  ? "border border-emerald-500/30 bg-emerald-500/10 text-emerald-400 hover:bg-emerald-500/15"
+                                  : "border border-border-strong bg-elevated text-fg-default hover:bg-surface"
+                              }`}
+                            >
+                              {bundleAllConnected
+                                ? `Connected (${bundleConnectedCount}/${bundleApps.length})`
+                                : `Connect all ${bundleApps.length} with one account`}
+                            </button>
+                          )}
+                        </div>
                         <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 items-start gap-3">
                           {items.map((app) => {
                             const keyInfo = app.isAiProvider ? aiProviderKeys[app.id] : undefined;
