@@ -4270,98 +4270,173 @@ export function SettingsHealthView({
                             return (
                               <div
                                 key={app.id}
-                                className="flex flex-col justify-between rounded-xl border border-border-subtle bg-elevated/40 p-4 space-y-3"
+                                className="flex flex-col justify-between rounded-xl border border-border-subtle/80 bg-elevated/35 p-3.5 space-y-2.5 hover:border-border-strong/60"
                               >
-                                <div className="flex items-start justify-between gap-3">
+                                <div className="flex items-center justify-between gap-2.5">
                                   <div className="flex items-center gap-2.5 min-w-0">
-                                    <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-border-subtle bg-elevated p-1.5">
-                                      {/* eslint-disable-next-line @next/next/no-img-element */}
-                                      <img
-                                        src={app.logoSrc}
-                                        alt={app.name}
-                                        className={`h-5 w-5 object-contain${app.darkInvert ? " dark:invert" : ""}`}
-                                      />
-                                    </div>
+                                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                                    <img
+                                      src={app.logoSrc}
+                                      alt={app.name}
+                                      className={`h-5 w-5 shrink-0 object-contain${app.darkInvert ? " dark:invert" : ""}`}
+                                    />
                                     <div className="min-w-0">
                                       <div className="flex items-center gap-1.5">
-                                        <span className="truncate text-[13px] font-semibold text-fg-default">
+                                        <span className="truncate text-[13px] font-medium text-fg-default">
                                           {app.name}
                                         </span>
+                                        {connected && (
+                                          <span
+                                            title={isExpired ? "Expired" : hasError ? "Error" : "Connected"}
+                                            aria-label={isExpired ? "Expired" : hasError ? "Error" : "Connected"}
+                                            className={`h-1.5 w-1.5 shrink-0 rounded-full ${
+                                              isExpired
+                                                ? "bg-rose-500"
+                                                : hasError
+                                                  ? "bg-amber-500"
+                                                  : "bg-emerald-500"
+                                            }`}
+                                          />
+                                        )}
                                       </div>
-                                      {keyInfo?.masked ? (
-                                        <div className="truncate text-[11px] text-fg-subtle">
-                                          {`Key ${keyInfo.masked}`}
-                                        </div>
-                                      ) : conn && (conn.display_label || conn.token_hint) ? (
-                                        <div className="truncate text-[11px] text-fg-subtle">
-                                          {conn.display_label || conn.token_hint}
-                                        </div>
-                                      ) : null}
+                                      <div className="truncate text-[11px] text-fg-subtle">
+                                        {keyInfo?.masked
+                                          ? `Key ${keyInfo.masked}`
+                                          : conn && (conn.display_label || conn.token_hint)
+                                            ? conn.display_label || conn.token_hint
+                                            : app.summary}
+                                      </div>
                                     </div>
                                   </div>
 
                                   {app.isAiProvider ? (
-                                    <div className="flex items-center gap-1.5 shrink-0">
-                                      {connected && (
+                                    <div className="flex items-center gap-0.5 shrink-0">
+                                      {connected ? (
+                                        <>
+                                          <button
+                                            type="button"
+                                            disabled={isTesting}
+                                            onClick={() => void handleTestIntegration(app.id, app.name)}
+                                            title={isTesting ? "Testing connection..." : `Test ${app.name}`}
+                                            aria-label={`Test ${app.name}`}
+                                            className="inline-flex h-7 w-7 items-center justify-center rounded-lg text-fg-subtle hover:bg-surface hover:text-fg-default cursor-pointer disabled:opacity-40"
+                                          >
+                                            {isTesting ? (
+                                              <FastSpinner className="h-3.5 w-3.5" />
+                                            ) : (
+                                              <ShieldCheck className="h-3.5 w-3.5" />
+                                            )}
+                                          </button>
+                                          <button
+                                            type="button"
+                                            onClick={() => {
+                                              setEditingAiProviderId(isEditingKey ? null : app.id);
+                                              setAiKeyDraft("");
+                                            }}
+                                            title={`Update ${app.name} key`}
+                                            aria-label={`Update ${app.name} key`}
+                                            className="inline-flex h-7 w-7 items-center justify-center rounded-lg text-fg-subtle hover:bg-surface hover:text-fg-default cursor-pointer"
+                                          >
+                                            <KeyRound className="h-3.5 w-3.5" />
+                                          </button>
+                                        </>
+                                      ) : (
                                         <button
                                           type="button"
-                                          disabled={isTesting}
-                                          onClick={() => void handleTestIntegration(app.id, app.name)}
-                                          className="rounded-lg border border-border-subtle bg-elevated px-2 py-1 text-[11px] text-fg-muted hover:text-fg-default cursor-pointer disabled:opacity-40"
+                                          onClick={() => {
+                                            setEditingAiProviderId(isEditingKey ? null : app.id);
+                                            setAiKeyDraft("");
+                                          }}
+                                          title={`Add ${app.name} key`}
+                                          aria-label={`Add ${app.name} key`}
+                                          className="inline-flex h-7 items-center gap-1 rounded-lg border border-border-subtle px-2 text-[11px] font-medium text-fg-muted hover:border-border-strong hover:text-fg-default hover:bg-surface cursor-pointer"
                                         >
-                                          {isTesting ? "Testing..." : "Test"}
+                                          <Plus className="h-3 w-3" />
+                                          <span>Key</span>
+                                        </button>
+                                      )}
+                                    </div>
+                                  ) : connected ? (
+                                    <div className="flex items-center gap-0.5 shrink-0">
+                                      {supportsSync && !isExpired && (
+                                        <button
+                                          type="button"
+                                          disabled={isSyncing}
+                                          onClick={() => void handleSyncIntegration(app.id, app.name)}
+                                          title={
+                                            isSyncing
+                                              ? "Syncing..."
+                                              : conn?.sync_status === "error"
+                                                ? "Retry sync"
+                                                : "Sync now"
+                                          }
+                                          aria-label={isSyncing ? `Syncing ${app.name}` : `Sync ${app.name}`}
+                                          className="inline-flex h-7 w-7 items-center justify-center rounded-lg text-fg-subtle hover:bg-surface hover:text-fg-default cursor-pointer disabled:opacity-40"
+                                        >
+                                          {isSyncing ? (
+                                            <FastSpinner className="h-3.5 w-3.5" />
+                                          ) : (
+                                            <RefreshCw className="h-3.5 w-3.5" />
+                                          )}
                                         </button>
                                       )}
                                       <button
                                         type="button"
-                                        onClick={() => {
-                                          setEditingAiProviderId(isEditingKey ? null : app.id);
-                                          setAiKeyDraft("");
-                                        }}
-                                        className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1 text-[11px] font-medium cursor-pointer ${
-                                          connected
-                                            ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-500/15"
-                                            : "border-border-subtle bg-elevated text-fg-default hover:border-border-strong"
-                                        }`}
+                                        disabled={isTesting}
+                                        onClick={() => void handleTestIntegration(app.id, app.name)}
+                                        title={isTesting ? "Testing connection..." : `Test ${app.name}`}
+                                        aria-label={`Test ${app.name}`}
+                                        className="inline-flex h-7 w-7 items-center justify-center rounded-lg text-fg-subtle hover:bg-surface hover:text-fg-default cursor-pointer disabled:opacity-40"
                                       >
-                                        {connected && <Check className="h-3 w-3" />}
-                                        <span>{connected ? "Configured" : "Add key"}</span>
+                                        {isTesting ? (
+                                          <FastSpinner className="h-3.5 w-3.5" />
+                                        ) : (
+                                          <ShieldCheck className="h-3.5 w-3.5" />
+                                        )}
                                       </button>
+                                      {isExpired &&
+                                        (app.authMode === "oauth2" ||
+                                          app.authMode === "oauth2_or_key") && (
+                                          <button
+                                            type="button"
+                                            onClick={() => void handleStartOAuth(app.id)}
+                                            title={`Reconnect ${app.name}`}
+                                            aria-label={`Reconnect ${app.name}`}
+                                            className="inline-flex h-7 w-7 items-center justify-center rounded-lg text-amber-600 dark:text-amber-400 hover:bg-amber-500/10 cursor-pointer"
+                                          >
+                                            <Plug className="h-3.5 w-3.5" />
+                                          </button>
+                                        )}
+                                      <HoldButton
+                                        type="button"
+                                        title={`Hold to disconnect ${app.name}`}
+                                        aria-label={`Hold to disconnect ${app.name}`}
+                                        disabled={integrationSaving}
+                                        onConfirm={() =>
+                                          void handleDisconnectIntegration(app.id, app.name)
+                                        }
+                                        className="inline-flex h-7 w-7 items-center justify-center rounded-lg text-fg-subtle hover:bg-rose-500/10 hover:text-rose-600 dark:hover:text-rose-400 cursor-pointer disabled:opacity-40"
+                                      >
+                                        <Trash2 className="h-3.5 w-3.5" />
+                                      </HoldButton>
                                     </div>
-                                  ) : connected ? (
-                                    <span
-                                      className={`inline-flex shrink-0 items-center gap-1 rounded-lg border px-2 py-1 text-[11px] font-medium ${
-                                        isExpired
-                                          ? "border-rose-500/30 bg-rose-500/10 text-rose-700 dark:text-rose-300"
-                                          : hasError
-                                            ? "border-amber-500/30 bg-amber-500/10 text-amber-700 dark:text-amber-300"
-                                            : "border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300"
-                                      }`}
-                                    >
-                                      {isExpired || hasError ? (
-                                        <AlertCircle className="h-3 w-3" />
-                                      ) : (
-                                        <Check className="h-3 w-3" />
-                                      )}
-                                      <span>
-                                        {isExpired ? "Expired" : hasError ? "Error" : "Connected"}
-                                      </span>
-                                    </span>
                                   ) : app.authMode === "oauth2" && !app.configFields ? (
                                     <button
                                       type="button"
                                       onClick={() => void handleStartOAuth(app.id)}
                                       title={
                                         isOAuthReady
-                                          ? `Connect ${app.name} via OAuth 2.0`
+                                          ? `Connect ${app.name}`
                                           : `OAuth credentials not yet configured for ${app.name}`
                                       }
-                                      className={`inline-flex shrink-0 items-center gap-1 rounded-lg border px-2.5 py-1 text-[11px] font-medium cursor-pointer ${
+                                      aria-label={`Connect ${app.name}`}
+                                      className={`inline-flex h-7 shrink-0 items-center gap-1 rounded-lg border px-2 text-[11px] font-medium cursor-pointer ${
                                         isOAuthReady
-                                          ? "border-border-subtle bg-elevated text-fg-default hover:border-border-strong"
-                                          : "border-border-subtle bg-transparent text-fg-muted hover:text-fg-default"
+                                          ? "border-border-subtle text-fg-default hover:border-border-strong hover:bg-surface"
+                                          : "border-border-subtle/60 text-fg-muted hover:text-fg-default"
                                       }`}
                                     >
+                                      <Plug className="h-3 w-3" />
                                       <span>Connect</span>
                                     </button>
                                   ) : (
@@ -4380,108 +4455,70 @@ export function SettingsHealthView({
                                           setIntegrationConfigDraft(defaults);
                                         }
                                       }}
-                                      className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-border-subtle bg-elevated px-2.5 py-1 text-[11px] font-medium text-fg-default hover:border-border-strong cursor-pointer"
+                                      title={`${app.authMode === "oauth2" ? "Connect" : "Setup"} ${app.name}`}
+                                      aria-label={`${app.authMode === "oauth2" ? "Connect" : "Setup"} ${app.name}`}
+                                      className="inline-flex h-7 shrink-0 items-center gap-1 rounded-lg border border-border-subtle px-2 text-[11px] font-medium text-fg-muted hover:border-border-strong hover:text-fg-default hover:bg-surface cursor-pointer"
                                     >
-                                      <span>{app.authMode === "oauth2" ? "Connect" : "Configure"}</span>
+                                      <SlidersHorizontal className="h-3 w-3" />
+                                      <span>{app.authMode === "oauth2" ? "Connect" : "Setup"}</span>
                                     </button>
                                   )}
                                 </div>
 
-                                <div>
-                                  <div className="text-xs font-medium text-fg-default">
-                                    {app.summary}
-                                  </div>
-                                  <p className="mt-1 text-[11px] leading-relaxed text-fg-subtle line-clamp-2">
-                                    {app.description}
-                                  </p>
-                                  {conn?.last_error && (
-                                    <p className="mt-1.5 text-[11px] text-amber-700 dark:text-amber-400">
-                                      {humanizeIntegrationError(conn.last_error, app.name)}
-                                    </p>
-                                  )}
-                                  {supportsSync && connected && (conn?.last_synced_at || conn?.last_sync_error || conn?.sync_status === "syncing") && (
-                                    <div className="mt-1.5 space-y-0.5 text-[11px] text-fg-subtle">
-                                      {conn?.sync_status === "syncing" || isSyncing ? (
-                                        <div>Syncing workspace data...</div>
-                                      ) : conn?.last_synced_at ? (
-                                        <div>
-                                          Synced · {conn.synced_item_count ?? 0} items ·{" "}
-                                          {new Date(conn.last_synced_at).toLocaleString()}
-                                        </div>
-                                      ) : null}
-                                      {conn?.last_sync_error &&
-                                        humanizeIntegrationError(conn.last_sync_error, app.name) !==
-                                          humanizeIntegrationError(conn?.last_error, app.name) && (
-                                        <p className="text-amber-700 dark:text-amber-400">
-                                          {humanizeIntegrationError(conn.last_sync_error, app.name)}
-                                        </p>
-                                      )}
-                                    </div>
-                                  )}
-                                  {oneTimeWebhookSecret && (
-                                    <div className="mt-2 flex items-center justify-between gap-2 rounded-lg border border-emerald-500/25 bg-emerald-500/10 px-2.5 py-1.5 font-mono text-[10px] text-emerald-800 dark:text-emerald-200 break-all">
-                                      <span>Signing secret (copy now): {oneTimeWebhookSecret}</span>
-                                      <button
-                                        type="button"
-                                        onClick={() => {
-                                          void navigator.clipboard?.writeText(oneTimeWebhookSecret);
-                                          showToast("Webhook signing secret copied.");
-                                        }}
-                                        aria-label="Copy signing secret"
-                                        className="shrink-0 rounded p-1 hover:bg-emerald-500/20 cursor-pointer"
-                                      >
-                                        <Copy className="h-3 w-3" />
-                                      </button>
-                                    </div>
-                                  )}
-                                </div>
-
-                                {!app.isAiProvider && connected && (
-                                  <div className="flex flex-wrap items-center gap-1.5 pt-2 border-t border-border-subtle">
-                                    {supportsSync && !isExpired && (
-                                      <button
-                                        type="button"
-                                        disabled={isSyncing}
-                                        onClick={() => void handleSyncIntegration(app.id, app.name)}
-                                        className="rounded-lg border border-border-subtle bg-elevated px-2.5 py-1 text-[11px] font-medium text-fg-default hover:border-border-strong cursor-pointer disabled:opacity-40"
-                                      >
-                                        {isSyncing
-                                          ? "Syncing..."
-                                          : conn?.sync_status === "error"
-                                            ? "Retry sync"
-                                            : "Sync now"}
-                                      </button>
+                                {(conn?.last_error ||
+                                  (supportsSync &&
+                                    connected &&
+                                    (conn?.last_synced_at ||
+                                      conn?.last_sync_error ||
+                                      conn?.sync_status === "syncing" ||
+                                      isSyncing)) ||
+                                  oneTimeWebhookSecret) && (
+                                  <div className="space-y-1">
+                                    {conn?.last_error && (
+                                      <p className="text-[11px] leading-snug text-amber-700 dark:text-amber-400">
+                                        {humanizeIntegrationError(conn.last_error, app.name)}
+                                      </p>
                                     )}
-                                    <button
-                                      type="button"
-                                      disabled={isTesting}
-                                      onClick={() => void handleTestIntegration(app.id, app.name)}
-                                      className="rounded-lg border border-border-subtle bg-elevated px-2.5 py-1 text-[11px] text-fg-muted hover:text-fg-default cursor-pointer disabled:opacity-40"
-                                    >
-                                      {isTesting ? "Testing..." : "Test"}
-                                    </button>
-                                    {isExpired &&
-                                      (app.authMode === "oauth2" ||
-                                        app.authMode === "oauth2_or_key") && (
+                                    {supportsSync &&
+                                      connected &&
+                                      (conn?.last_synced_at ||
+                                        conn?.last_sync_error ||
+                                        conn?.sync_status === "syncing" ||
+                                        isSyncing) && (
+                                        <div className="space-y-0.5 text-[11px] text-fg-subtle">
+                                          {conn?.sync_status === "syncing" || isSyncing ? (
+                                            <div>Syncing workspace data...</div>
+                                          ) : conn?.last_synced_at ? (
+                                            <div>
+                                              Synced · {conn.synced_item_count ?? 0} items ·{" "}
+                                              {new Date(conn.last_synced_at).toLocaleString()}
+                                            </div>
+                                          ) : null}
+                                          {conn?.last_sync_error &&
+                                            humanizeIntegrationError(conn.last_sync_error, app.name) !==
+                                              humanizeIntegrationError(conn?.last_error, app.name) && (
+                                              <p className="text-amber-700 dark:text-amber-400">
+                                                {humanizeIntegrationError(conn.last_sync_error, app.name)}
+                                              </p>
+                                            )}
+                                        </div>
+                                      )}
+                                    {oneTimeWebhookSecret && (
+                                      <div className="flex items-center justify-between gap-2 rounded-lg border border-emerald-500/25 bg-emerald-500/10 px-2.5 py-1.5 font-mono text-[10px] text-emerald-800 dark:text-emerald-200 break-all">
+                                        <span>Signing secret (copy now): {oneTimeWebhookSecret}</span>
                                         <button
                                           type="button"
-                                          onClick={() => void handleStartOAuth(app.id)}
-                                          className="rounded-lg border border-border-strong bg-elevated px-2.5 py-1 text-[11px] font-medium text-fg-default hover:bg-surface cursor-pointer"
+                                          onClick={() => {
+                                            void navigator.clipboard?.writeText(oneTimeWebhookSecret);
+                                            showToast("Webhook signing secret copied.");
+                                          }}
+                                          aria-label="Copy signing secret"
+                                          className="shrink-0 rounded p-1 hover:bg-emerald-500/20 cursor-pointer"
                                         >
-                                          Reconnect
+                                          <Copy className="h-3 w-3" />
                                         </button>
-                                      )}
-                                    <HoldButton
-                                      type="button"
-                                      title={`Hold to disconnect ${app.name}`}
-                                      disabled={integrationSaving}
-                                      onConfirm={() =>
-                                        void handleDisconnectIntegration(app.id, app.name)
-                                      }
-                                      className="ml-auto rounded-lg border border-rose-500/25 bg-rose-500/10 px-2.5 py-1 text-[11px] font-medium text-rose-700 dark:text-rose-300 hover:bg-rose-500/20 cursor-pointer disabled:opacity-40"
-                                    >
-                                      Disconnect
-                                    </HoldButton>
+                                      </div>
+                                    )}
                                   </div>
                                 )}
 
