@@ -5,6 +5,7 @@ import Link from "next/link";
 import { Plug, Plus } from "lucide-react";
 import { ChartReveal } from "@/components/motion";
 import { RevenueCalendarWidget } from "@/components/dashboard/finance/RevenueCalendarWidget";
+import { INTEGRATION_CATALOG } from "@/lib/integrations/catalog";
 import {
   WIDGET_ACCENT_HEX,
   WIDGET_ACCENT_PALETTE,
@@ -34,39 +35,49 @@ export function resolveWidgetIntegrationLogos(
   financeData?: FinanceSummaryWidgetData | null,
   liveMetrics?: WorkspaceLiveMetrics | null
 ): WorkspaceConnectedIntegration[] {
-  const connected = liveMetrics?.connectedIntegrations ?? [];
-  if (widget.data_source === "finance_live") {
-    const financeIds = new Set(["stripe", "paypal", "square", "shopify", "quickbooks", "xero"]);
-    const fromLive = connected.filter((c) => financeIds.has(c.providerId));
-    if (fromLive.length > 0) return fromLive;
-    const fromSummary = (financeData?.volumeByProvider ?? [])
-      .filter((p) => p.total > 0)
-      .map((p) => ({
-        providerId: p.providerId,
-        name: p.providerId,
-        logoSrc: `/Logos/${p.providerId}.svg`,
-        category: "finance",
-        itemCount: 1,
-      }));
-    return fromSummary;
+  const catalogById = new Map(INTEGRATION_CATALOG.map((c) => [c.id, c]));
+  const toLogo = (providerId: string): WorkspaceConnectedIntegration | null => {
+    const cat = catalogById.get(providerId);
+    if (!cat) return null;
+    return {
+      providerId: cat.id,
+      name: cat.name,
+      logoSrc: cat.logoSrc,
+      darkInvert: cat.darkInvert,
+      category: cat.category,
+      itemCount: 0,
+    };
+  };
+
+  // 1. Explicit providerId / providerIds configured on the widget
+  const explicitIds: string[] = [];
+  if (typeof widget.config?.providerId === "string" && widget.config.providerId.trim()) {
+    explicitIds.push(widget.config.providerId.trim());
+  }
+  if (Array.isArray(widget.config?.providerIds)) {
+    for (const pid of widget.config.providerIds) {
+      if (typeof pid === "string" && pid.trim() && !explicitIds.includes(pid.trim())) {
+        explicitIds.push(pid.trim());
+      }
+    }
+  }
+  if (explicitIds.length > 0) {
+    return explicitIds
+      .map(toLogo)
+      .filter((x): x is WorkspaceConnectedIntegration => x !== null);
   }
 
-  const legacyLogosMap: Record<string, string> = {
-    "Context Queries": "live_integrations",
-    "Knowledge Sync vs. Context Retrieval": "sync_and_queries",
-    "Weekly Activity Heatmap": "workspace_activity_heatmap",
-    "Team Output Leaderboard": "workspace_leaderboard",
-  };
-  const key = widget.config?.metricKey ?? (widget.data_source === "custom" ? legacyLogosMap[widget.title] : undefined);
-  if (
-    (widget.data_source === "live_workspace" || Boolean(legacyLogosMap[widget.title])) &&
-    (key === "integration_activity" ||
-      key === "live_integrations" ||
-      key === "sync_and_queries" ||
-      key === "workspace_activity_heatmap" ||
-      key === "workspace_leaderboard")
-  ) {
-    return connected;
+  // 2. Finance-specific widgets show the active finance integration symbol(s)
+  if (widget.data_source === "finance_live") {
+    const financeIds = new Set(["stripe", "paypal", "square", "shopify", "quickbooks", "xero"]);
+    const connected = (liveMetrics?.connectedIntegrations ?? []).filter((c) =>
+      financeIds.has(c.providerId)
+    );
+    if (connected.length > 0) return connected;
+    return (financeData?.volumeByProvider ?? [])
+      .filter((p) => p.total > 0)
+      .map((p) => toLogo(p.providerId))
+      .filter((x): x is WorkspaceConnectedIntegration => x !== null);
   }
 
   return [];

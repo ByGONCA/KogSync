@@ -365,25 +365,21 @@ export function AnalyticsView({
                   if (logos.length === 0) return null;
                   return (
                     <div
-                      className="flex items-center -space-x-1.5 shrink-0 pt-0.5"
+                      className="flex items-center gap-1.5 shrink-0 pt-0.5"
                       title={logos.map((l) => l.name).join(", ")}
                     >
                       {logos.slice(0, 3).map((logo) => (
-                        <span
+                        <img
                           key={logo.providerId}
-                          className="flex h-6 w-6 items-center justify-center rounded-full border border-border-subtle bg-elevated p-1 shadow-xs"
-                        >
-                          <img
-                            src={logo.logoSrc}
-                            alt={logo.name}
-                            className={`h-3.5 w-3.5 object-contain ${
-                              logo.darkInvert ? "dark:invert" : ""
-                            }`}
-                          />
-                        </span>
+                          src={logo.logoSrc}
+                          alt={logo.name}
+                          className={`h-4 w-4 object-contain ${
+                            logo.darkInvert ? "dark:invert" : ""
+                          }`}
+                        />
                       ))}
                       {logos.length > 3 && (
-                        <span className="flex h-6 w-6 items-center justify-center rounded-full border border-border-subtle bg-elevated text-[9px] font-semibold text-fg-muted">
+                        <span className="text-[10px] font-semibold text-fg-subtle">
                           +{logos.length - 3}
                         </span>
                       )}

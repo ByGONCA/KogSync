@@ -79,6 +79,8 @@ export interface WidgetConfig {
   customColor?: string;
   secondaryColor?: string;
   metricKey?: string;
+  providerId?: string;
+  providerIds?: string[];
   range?: OverviewRange;
   unit?: string;
   target?: number;
