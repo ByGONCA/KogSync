@@ -120,10 +120,39 @@ export interface MetricSnapshot {
   secondary_value: number | null;
 }
 
+export interface WorkspaceConnectedIntegration {
+  providerId: string;
+  name: string;
+  logoSrc: string;
+  darkInvert?: boolean;
+  category: string;
+  itemCount: number;
+}
+
+export interface WorkspaceLiveMetrics {
+  counts: {
+    pages: number;
+    tasks: number;
+    tasksDone: number;
+    whiteboards: number;
+    calendar: number;
+    aiThreads: number;
+    integrationItems: number;
+  };
+  dailyActivity: number[];
+  connectedIntegrations: WorkspaceConnectedIntegration[];
+  activityTrend: Array<{
+    label: string;
+    workspaceCount: number;
+    integrationCount: number;
+  }>;
+}
+
 export interface OverviewPayload {
   widgets: OverviewWidget[];
   snapshots: MetricSnapshot[];
   stats: WorkspaceOverviewStats;
+  liveMetrics?: WorkspaceLiveMetrics;
 }
 
 export const WIDGET_ACCENT_HEX: Record<WidgetAccent, string> = {

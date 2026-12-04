@@ -15,7 +15,10 @@ import type { DashboardSubTab, OverviewTab } from "./types";
 import { Button } from "@/components/ui/button";
 import { HoldButton } from "@/components/ui/hold-button";
 import { ScrollReveal, ShimmerSkeleton } from "@/components/motion";
-import { WidgetChartRenderer } from "./overview/WidgetChartRenderer";
+import {
+  resolveWidgetIntegrationLogos,
+  WidgetChartRenderer,
+} from "./overview/WidgetChartRenderer";
 import { WidgetStudioModal } from "./overview/WidgetStudioModal";
 import type {
   FinanceSummaryWidgetData,
@@ -26,6 +29,7 @@ import type {
   WidgetConfig,
   WidgetDataSource,
   WidgetType,
+  WorkspaceLiveMetrics,
   WorkspaceOverviewStats,
 } from "./overview/types";
 
@@ -73,6 +77,7 @@ export function AnalyticsView({
   const [studioOpen, setStudioOpen] = useState(false);
   const [editingWidget, setEditingWidget] = useState<OverviewWidget | null>(null);
   const [financeData, setFinanceData] = useState<FinanceSummaryWidgetData | null>(null);
+  const [liveMetrics, setLiveMetrics] = useState<WorkspaceLiveMetrics | null>(null);
 
   useEffect(() => {
     let active = true;
@@ -104,6 +109,7 @@ export function AnalyticsView({
       setWidgets(data.widgets ?? []);
       setSnapshots(data.snapshots ?? []);
       setStats(data.stats ?? DEFAULT_STATS);
+      setLiveMetrics(data.liveMetrics ?? null);
     } catch (err) {
       setFetchError(err instanceof Error ? err.message : "Failed to load overview");
     } finally {
@@ -347,11 +353,43 @@ export function AnalyticsView({
                     {widget.title}
                   </h2>
                   {widget.subtitle && (
-                    <p className="mt-0.5 truncate text-[11px] text-white/50">
+                    <p className="mt-0.5 truncate text-[11px] text-fg-subtle">
                       {widget.subtitle}
                     </p>
                   )}
                 </div>
+
+                {/* Corner Integration Logos (when not editing) */}
+                {!editMode && (() => {
+                  const logos = resolveWidgetIntegrationLogos(widget, financeData, liveMetrics);
+                  if (logos.length === 0) return null;
+                  return (
+                    <div
+                      className="flex items-center -space-x-1.5 shrink-0 pt-0.5"
+                      title={logos.map((l) => l.name).join(", ")}
+                    >
+                      {logos.slice(0, 3).map((logo) => (
+                        <span
+                          key={logo.providerId}
+                          className="flex h-6 w-6 items-center justify-center rounded-full border border-border-subtle bg-elevated p-1 shadow-xs"
+                        >
+                          <img
+                            src={logo.logoSrc}
+                            alt={logo.name}
+                            className={`h-3.5 w-3.5 object-contain ${
+                              logo.darkInvert ? "dark:invert" : ""
+                            }`}
+                          />
+                        </span>
+                      ))}
+                      {logos.length > 3 && (
+                        <span className="flex h-6 w-6 items-center justify-center rounded-full border border-border-subtle bg-elevated text-[9px] font-semibold text-fg-muted">
+                          +{logos.length - 3}
+                        </span>
+                      )}
+                    </div>
+                  );
+                })()}
 
                 {/* Controls appear ONLY in Edit Mode */}
                 {editMode && (
@@ -421,6 +459,7 @@ export function AnalyticsView({
                 stats={stats}
                 rangeOverride={range}
                 financeData={financeData}
+                liveMetrics={liveMetrics}
               />
             </div>
             </ScrollReveal>
@@ -438,6 +477,7 @@ export function AnalyticsView({
           snapshots={snapshots}
           stats={stats}
           financeData={financeData}
+          liveMetrics={liveMetrics}
           onClose={() => {
             setStudioOpen(false);
             setEditingWidget(null);

@@ -3,6 +3,7 @@ import { z } from "zod";
 import { createClient } from "@/lib/supabase/server";
 import { getCurrentUserWorkspace } from "@/lib/workspace";
 import { DEFAULT_METRIC_SNAPSHOTS, DEFAULT_OVERVIEW_WIDGETS } from "@/lib/overview/defaults";
+import { INTEGRATION_CATALOG } from "@/lib/integrations/catalog";
 import { logger } from "@/lib/logger";
 import { checkDistributedRateLimit, verifySameOrigin } from "@/lib/security";
 import type { Json } from "@/types/database";
@@ -162,26 +163,189 @@ export async function GET() {
       widgets = refetched ?? [];
     }
 
-    // Fetch live workspace stats via secure RPC
-    const { data: statsData, error: statsErr } = await supabase.rpc(
-      "get_workspace_overview_stats",
-      { target_workspace_id: workspace.id }
+    // Fetch live workspace stats & real activity/integration telemetry in parallel
+    const now = new Date();
+    const offsetFromMonday = (now.getDay() + 6) % 7;
+    const currentMonday = new Date(
+      now.getFullYear(),
+      now.getMonth(),
+      now.getDate() - offsetFromMonday
     );
+    const windowStart = new Date(
+      currentMonday.getFullYear(),
+      currentMonday.getMonth(),
+      currentMonday.getDate() - 19 * 7
+    );
+    const windowStartMs = windowStart.getTime();
+    const dayMs = 24 * 60 * 60 * 1000;
 
-    if (statsErr) {
-      logger.warn("get_workspace_overview_stats RPC error", { error: statsErr.message });
+    const safeQuery = <T,>(promise: PromiseLike<T>): Promise<T | null> =>
+      Promise.resolve(promise).catch(() => null);
+
+    const [
+      statsRes,
+      pagesRes,
+      tasksRes,
+      boardsRes,
+      calRes,
+      threadsRes,
+      integrationsRes,
+      itemsRes,
+    ] = await Promise.all([
+      safeQuery(
+        supabase.rpc("get_workspace_overview_stats", { target_workspace_id: workspace.id })
+      ),
+      safeQuery(
+        supabase
+          .from("knowledge_pages")
+          .select("updated_at")
+          .eq("workspace_id", workspace.id)
+          .order("updated_at", { ascending: false })
+          .limit(300)
+      ),
+      safeQuery(
+        supabase
+          .from("tasks")
+          .select("status, updated_at")
+          .eq("workspace_id", workspace.id)
+          .order("updated_at", { ascending: false })
+          .limit(300)
+      ),
+      safeQuery(
+        supabase
+          .from("workspace_whiteboards")
+          .select("updated_at")
+          .eq("workspace_id", workspace.id)
+          .order("updated_at", { ascending: false })
+          .limit(200)
+      ),
+      safeQuery(
+        supabase
+          .from("workspace_calendar_items")
+          .select("id", { count: "exact", head: true })
+          .eq("workspace_id", workspace.id)
+      ),
+      safeQuery(
+        supabase
+          .from("ai_threads")
+          .select("updated_at")
+          .eq("workspace_id", workspace.id)
+          .order("updated_at", { ascending: false })
+          .limit(200)
+      ),
+      safeQuery(
+        supabase
+          .from("workspace_integrations")
+          .select("provider_id")
+          .eq("workspace_id", workspace.id)
+          .eq("status", "connected")
+          .limit(50)
+      ),
+      safeQuery(
+        supabase
+          .from("workspace_integration_items")
+          .select("provider_id, occurred_at, updated_at")
+          .eq("workspace_id", workspace.id)
+          .order("updated_at", { ascending: false })
+          .limit(500)
+      ),
+    ]);
+
+    if (statsRes?.error) {
+      logger.warn("get_workspace_overview_stats RPC error", { error: statsRes.error.message });
     }
+
+    const pagesRows = Array.isArray(pagesRes?.data) ? pagesRes.data : [];
+    const tasksRows = Array.isArray(tasksRes?.data) ? tasksRes.data : [];
+    const boardsRows = Array.isArray(boardsRes?.data) ? boardsRes.data : [];
+    const threadsRows = Array.isArray(threadsRes?.data) ? threadsRes.data : [];
+    const connectedRows = Array.isArray(integrationsRes?.data) ? integrationsRes.data : [];
+    const itemRows = Array.isArray(itemsRes?.data) ? itemsRes.data : [];
+
+    const dailyActivity = Array.from({ length: 140 }, () => 0);
+    const weeklyWorkspace = [0, 0, 0, 0, 0, 0];
+    const weeklyIntegration = [0, 0, 0, 0, 0, 0];
+
+    const recordTimestamp = (iso: string | null | undefined, kind: "workspace" | "integration") => {
+      if (!iso) return;
+      const ms = new Date(iso).getTime();
+      if (!Number.isFinite(ms) || ms < windowStartMs) return;
+      const dayIdx = Math.floor((ms - windowStartMs) / dayMs);
+      if (dayIdx >= 0 && dayIdx < 140) {
+        dailyActivity[dayIdx] += 1;
+        // Map last 6 weeks (days 98..139) into 6 weekly trend buckets
+        if (dayIdx >= 98) {
+          const bucket = Math.min(5, Math.floor((dayIdx - 98) / 7));
+          if (kind === "workspace") weeklyWorkspace[bucket] += 1;
+          else weeklyIntegration[bucket] += 1;
+        }
+      }
+    };
+
+    for (const r of pagesRows) recordTimestamp(r.updated_at, "workspace");
+    for (const r of tasksRows) recordTimestamp(r.updated_at, "workspace");
+    for (const r of boardsRows) recordTimestamp(r.updated_at, "workspace");
+    for (const r of threadsRows) recordTimestamp(r.updated_at, "workspace");
+
+    const itemCountByProvider = new Map<string, number>();
+    for (const r of itemRows) {
+      itemCountByProvider.set(r.provider_id, (itemCountByProvider.get(r.provider_id) ?? 0) + 1);
+      recordTimestamp(r.occurred_at ?? r.updated_at, "integration");
+    }
+
+    const catalogById = new Map(INTEGRATION_CATALOG.map((c) => [c.id, c]));
+    const connectedIntegrations = connectedRows.map((row) => {
+      const cat = catalogById.get(row.provider_id);
+      return {
+        providerId: row.provider_id,
+        name: cat?.name ?? row.provider_id,
+        logoSrc: cat?.logoSrc ?? `/Logos/${row.provider_id}.svg`,
+        darkInvert: cat?.darkInvert,
+        category: cat?.category ?? "productivity",
+        itemCount: itemCountByProvider.get(row.provider_id) ?? 0,
+      };
+    });
+
+    const weekDateFmt = new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric" });
+    const activityTrend = Array.from({ length: 6 }, (_, i) => {
+      const weekStart = new Date(
+        currentMonday.getFullYear(),
+        currentMonday.getMonth(),
+        currentMonday.getDate() - (5 - i) * 7
+      );
+      return {
+        label: weekDateFmt.format(weekStart),
+        workspaceCount: weeklyWorkspace[i],
+        integrationCount: weeklyIntegration[i],
+      };
+    });
+
+    const liveMetrics = {
+      counts: {
+        pages: pagesRows.length,
+        tasks: tasksRows.length,
+        tasksDone: tasksRows.filter((t) => t.status === "done").length,
+        whiteboards: boardsRows.length,
+        calendar: calRes?.count ?? 0,
+        aiThreads: threadsRows.length,
+        integrationItems: itemRows.length,
+      },
+      dailyActivity,
+      connectedIntegrations,
+      activityTrend,
+    };
 
     return NextResponse.json({
       widgets,
       snapshots,
-      stats: statsData ?? {
+      stats: statsRes?.data ?? {
         member_count: 1,
         owner_count: 1,
         widget_count: widgets.length,
         snapshot_count: snapshots.length,
         workspace_created_at: workspace.created_at,
       },
+      liveMetrics,
     });
   } catch (err) {
     logger.error("GET /api/overview/widgets unexpected error", {

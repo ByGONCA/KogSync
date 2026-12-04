@@ -1,6 +1,8 @@
 "use client";
 
 import React, { useState } from "react";
+import Link from "next/link";
+import { Plug, Plus } from "lucide-react";
 import { ChartReveal } from "@/components/motion";
 import { RevenueCalendarWidget } from "@/components/dashboard/finance/RevenueCalendarWidget";
 import {
@@ -13,6 +15,8 @@ import {
   type WidgetAccent,
   type WidgetConfig,
   type WidgetSeries,
+  type WorkspaceConnectedIntegration,
+  type WorkspaceLiveMetrics,
   type WorkspaceOverviewStats,
 } from "./types";
 
@@ -22,6 +26,44 @@ interface WidgetChartRendererProps {
   stats: WorkspaceOverviewStats;
   rangeOverride?: OverviewRange;
   financeData?: FinanceSummaryWidgetData | null;
+  liveMetrics?: WorkspaceLiveMetrics | null;
+}
+
+export function resolveWidgetIntegrationLogos(
+  widget: OverviewWidget,
+  financeData?: FinanceSummaryWidgetData | null,
+  liveMetrics?: WorkspaceLiveMetrics | null
+): WorkspaceConnectedIntegration[] {
+  const connected = liveMetrics?.connectedIntegrations ?? [];
+  if (widget.data_source === "finance_live") {
+    const financeIds = new Set(["stripe", "paypal", "square", "shopify", "quickbooks", "xero"]);
+    const fromLive = connected.filter((c) => financeIds.has(c.providerId));
+    if (fromLive.length > 0) return fromLive;
+    const fromSummary = (financeData?.volumeByProvider ?? [])
+      .filter((p) => p.total > 0)
+      .map((p) => ({
+        providerId: p.providerId,
+        name: p.providerId,
+        logoSrc: `/Logos/${p.providerId}.svg`,
+        category: "finance",
+        itemCount: 1,
+      }));
+    return fromSummary;
+  }
+
+  const key = widget.config?.metricKey;
+  if (
+    widget.data_source === "live_workspace" &&
+    (key === "integration_activity" ||
+      key === "live_integrations" ||
+      key === "sync_and_queries" ||
+      key === "workspace_activity_heatmap" ||
+      key === "workspace_leaderboard")
+  ) {
+    return connected;
+  }
+
+  return [];
 }
 
 function getSeriesColor(
@@ -44,7 +86,8 @@ function resolveWidgetData(
   snapshots: MetricSnapshot[],
   stats: WorkspaceOverviewStats,
   rangeOverride?: OverviewRange,
-  financeData?: FinanceSummaryWidgetData | null
+  financeData?: FinanceSummaryWidgetData | null,
+  liveMetrics?: WorkspaceLiveMetrics | null
 ) {
   const cfg = widget.config ?? {};
   const accent: WidgetAccent = cfg.accent ?? "emerald";
@@ -58,6 +101,28 @@ function resolveWidgetData(
       volumeByProvider: [],
       counts: { invoices: 0, transactions: 0, orders: 0, total: 0 },
     };
+
+    const financeConnectedCount = (liveMetrics?.connectedIntegrations ?? []).filter((c) =>
+      ["stripe", "paypal", "square", "shopify", "quickbooks", "xero"].includes(c.providerId)
+    ).length;
+
+    if (fData.counts.total === 0 && financeConnectedCount === 0 && widget.widget_type !== "revenue_calendar") {
+      return {
+        labels: [],
+        series: [{ name: "Volume", values: [], color: accent }],
+        unit,
+        target: cfg.target ?? 100,
+        deltaLabel: "No finance integrations",
+        accent,
+        emptyState: {
+          kind: "integration" as const,
+          title: "Connect a finance integration",
+          description: "Link Stripe, PayPal, Square, Shopify, QuickBooks, or Xero to stream live revenue metrics.",
+          href: "/settings/integrations",
+          ctaLabel: "Connect integration",
+        },
+      };
+    }
 
     if (key === "finance_volume_by_provider") {
       const labels =
@@ -210,13 +275,247 @@ function resolveWidgetData(
     }
 
     if (key === "index_health") {
-      const health = Math.min(100, 82 + Math.min(18, stats.widget_count * 2));
+      const totalItems = liveMetrics
+        ? liveMetrics.counts.pages +
+          liveMetrics.counts.tasks +
+          liveMetrics.counts.whiteboards +
+          liveMetrics.counts.integrationItems
+        : stats.widget_count;
+      const connectedCount = liveMetrics?.connectedIntegrations.length ?? 0;
+      const health = Math.min(100, 60 + Math.min(25, totalItems * 2) + Math.min(15, connectedCount * 5));
       return {
         labels: ["Health"],
         series: [{ name: "Index Health", values: [health], color: accent }],
         unit: "%",
         target: cfg.target ?? 100,
-        deltaLabel: "Workspace index healthy",
+        deltaLabel: `${connectedCount} connected · ${totalItems} indexed items`,
+        accent,
+      };
+    }
+
+    if (key === "live_integrations") {
+      const connected = liveMetrics?.connectedIntegrations ?? [];
+      const syncedTotal = liveMetrics?.counts.integrationItems ?? 0;
+      if (connected.length === 0) {
+        return {
+          labels: ["Now"],
+          series: [{ name: "Connected", values: [0], color: accent }],
+          unit,
+          target: cfg.target ?? 5,
+          deltaLabel: "No integrations connected",
+          accent,
+          emptyState: {
+            kind: "integration" as const,
+            title: "No integrations connected",
+            description: "Connect GitHub, Linear, Stripe, or Google Workspace to sync live context.",
+            href: "/settings/integrations",
+            ctaLabel: "Connect integration",
+          },
+        };
+      }
+      return {
+        labels: connected.map((c) => c.name),
+        series: [{ name: "Connected", values: [connected.length], color: accent }],
+        unit,
+        target: cfg.target ?? 5,
+        deltaLabel: `${syncedTotal} synced items across ${connected.length} app${connected.length === 1 ? "" : "s"}`,
+        accent,
+      };
+    }
+
+    if (key === "integration_activity") {
+      const connected = liveMetrics?.connectedIntegrations ?? [];
+      if (connected.length === 0) {
+        return {
+          labels: [],
+          series: [{ name: "Items", values: [], color: accent }],
+          unit,
+          target: cfg.target ?? 10,
+          deltaLabel: "No integrations connected",
+          accent,
+          emptyState: {
+            kind: "integration" as const,
+            title: "Connect an integration",
+            description: "Sync PRs, issues, invoices, or emails to visualize live provider activity.",
+            href: "/settings/integrations",
+            ctaLabel: "Connect integration",
+          },
+        };
+      }
+      return {
+        labels: connected.map((c) => c.name),
+        series: [{ name: "Synced Items", values: connected.map((c) => c.itemCount), color: accent }],
+        unit,
+        target: cfg.target ?? 50,
+        deltaLabel: `${liveMetrics?.counts.integrationItems ?? 0} total synced`,
+        accent,
+      };
+    }
+
+    if (key === "workspace_knowledge_mix") {
+      const c = liveMetrics?.counts;
+      const entries = [
+        { label: "Pages", val: c?.pages ?? 0 },
+        { label: "Tasks", val: c?.tasks ?? 0 },
+        { label: "Whiteboards", val: c?.whiteboards ?? 0 },
+        { label: "Calendar", val: c?.calendar ?? 0 },
+        { label: "AI Threads", val: c?.aiThreads ?? 0 },
+        { label: "Synced Items", val: c?.integrationItems ?? 0 },
+      ].filter((e) => e.val > 0);
+      if (entries.length === 0) {
+        return {
+          labels: [],
+          series: [{ name: "Items", values: [], color: accent }],
+          unit,
+          target: cfg.target ?? 10,
+          deltaLabel: "Workspace is empty",
+          accent,
+          emptyState: {
+            kind: "workspace" as const,
+            title: "No workspace items yet",
+            description: "Create a knowledge page, task, or whiteboard to see your content mix.",
+            href: "/pages",
+            ctaLabel: "Create a page",
+          },
+        };
+      }
+      return {
+        labels: entries.map((e) => e.label),
+        series: [{ name: "Items", values: entries.map((e) => e.val), color: accent }],
+        unit,
+        target: cfg.target ?? 50,
+        deltaLabel: `${entries.reduce((s, e) => s + e.val, 0)} total items`,
+        accent,
+      };
+    }
+
+    if (key === "workspace_pipeline_funnel") {
+      const c = liveMetrics?.counts;
+      const total =
+        (c?.pages ?? 0) +
+        (c?.tasks ?? 0) +
+        (c?.whiteboards ?? 0) +
+        (c?.integrationItems ?? 0);
+      if (total === 0) {
+        return {
+          labels: [],
+          series: [{ name: "Items", values: [], color: accent }],
+          unit,
+          target: cfg.target ?? 10,
+          deltaLabel: "No pipeline activity",
+          accent,
+          emptyState: {
+            kind: "workspace" as const,
+            title: "Start building your workspace",
+            description: "Add pages, tasks, or connect an integration to track your workflow funnel.",
+            href: "/tasks",
+            ctaLabel: "Create a task",
+          },
+        };
+      }
+      return {
+        labels: ["Total Items", "Pages & Boards", "AI Threads", "Done Tasks"],
+        series: [
+          {
+            name: "Count",
+            values: [
+              total,
+              (c?.pages ?? 0) + (c?.whiteboards ?? 0),
+              c?.aiThreads ?? 0,
+              c?.tasksDone ?? 0,
+            ],
+            color: accent,
+          },
+        ],
+        unit,
+        target: cfg.target ?? total,
+        deltaLabel: `${c?.tasksDone ?? 0} completed tasks`,
+        accent,
+      };
+    }
+
+    if (key === "workspace_activity_heatmap") {
+      const activity = liveMetrics?.dailyActivity ?? [];
+      return {
+        labels: ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"],
+        series: [
+          {
+            name: "Activity",
+            values: activity.length > 0 ? activity : Array.from({ length: 140 }, () => 0),
+            color: accent,
+          },
+        ],
+        unit,
+        target: cfg.target ?? 10,
+        deltaLabel: "20-week live activity",
+        accent,
+      };
+    }
+
+    if (key === "workspace_leaderboard") {
+      const c = liveMetrics?.counts;
+      const rows = [
+        { label: "Knowledge Pages", val: c?.pages ?? 0 },
+        { label: "Workspace Tasks", val: c?.tasks ?? 0 },
+        { label: "Whiteboards", val: c?.whiteboards ?? 0 },
+        { label: "AI Threads", val: c?.aiThreads ?? 0 },
+        ...(liveMetrics?.connectedIntegrations ?? []).map((i) => ({
+          label: i.name,
+          val: i.itemCount,
+        })),
+      ]
+        .filter((r) => r.val > 0)
+        .sort((a, b) => b.val - a.val)
+        .slice(0, 6);
+
+      if (rows.length === 0) {
+        return {
+          labels: [],
+          series: [{ name: "Items", values: [], color: accent }],
+          unit,
+          target: cfg.target ?? 10,
+          deltaLabel: "No workspace items",
+          accent,
+          emptyState: {
+            kind: "workspace" as const,
+            title: "Nothing tracked yet",
+            description: "Create a page or connect an integration to rank your top workspace sources.",
+            href: "/pages",
+            ctaLabel: "Create a page",
+          },
+        };
+      }
+
+      return {
+        labels: rows.map((r) => r.label),
+        series: [{ name: "Items", values: rows.map((r) => r.val), color: accent }],
+        unit,
+        target: cfg.target ?? 50,
+        deltaLabel: `${rows.length} active sources`,
+        accent,
+      };
+    }
+
+    if (liveMetrics && liveMetrics.activityTrend.length > 0) {
+      return {
+        labels: liveMetrics.activityTrend.map((t) => t.label),
+        series: [
+          {
+            name: "Workspace Items",
+            values: liveMetrics.activityTrend.map((t) => t.workspaceCount),
+            color: accent,
+            hex: cfg.customColor,
+          },
+          {
+            name: "Synced Integration Events",
+            values: liveMetrics.activityTrend.map((t) => t.integrationCount),
+            color: "iris" as WidgetAccent,
+            hex: cfg.secondaryColor,
+          },
+        ],
+        unit,
+        target: cfg.target ?? 25,
+        deltaLabel: "Last 6 weeks (live)",
         accent,
       };
     }
@@ -328,13 +627,51 @@ export function WidgetChartRenderer({
   stats,
   rangeOverride,
   financeData,
+  liveMetrics,
 }: WidgetChartRendererProps) {
-  const data = resolveWidgetData(widget, snapshots, stats, rangeOverride, financeData);
+  const data = resolveWidgetData(
+    widget,
+    snapshots,
+    stats,
+    rangeOverride,
+    financeData,
+    liveMetrics
+  );
   const primarySeries = data.series[0] ?? { name: "Value", values: [0] };
   const primaryColor = getSeriesColor(primarySeries, 0, data.accent, widget.config);
 
   const [hoveredIdx, setHoveredIdx] = useState<number | null>(null);
   const [gaugeHover, setGaugeHover] = useState(false);
+
+  if ("emptyState" in data && data.emptyState) {
+    const empty = data.emptyState;
+    return (
+      <div className="flex flex-1 flex-col items-center justify-center rounded-xl border border-dashed border-border-subtle bg-elevated/35 px-4 py-6 text-center">
+        <div className="mb-2 flex h-8 w-8 items-center justify-center rounded-lg border border-border-subtle bg-surface text-fg-muted">
+          {empty.kind === "integration" ? (
+            <Plug className="h-4 w-4" />
+          ) : (
+            <Plus className="h-4 w-4" />
+          )}
+        </div>
+        <p className="text-xs font-semibold text-fg-default">{empty.title}</p>
+        <p className="mt-1 max-w-[260px] text-[11px] leading-relaxed text-fg-subtle">
+          {empty.description}
+        </p>
+        <Link
+          href={empty.href}
+          className="mt-3 inline-flex items-center gap-1.5 rounded-lg border border-border-subtle bg-surface px-3 py-1.5 text-[11px] font-medium text-fg-default hover:border-border-strong hover:bg-elevated transition-colors"
+        >
+          {empty.kind === "integration" ? (
+            <Plug className="h-3 w-3" />
+          ) : (
+            <Plus className="h-3 w-3" />
+          )}
+          {empty.ctaLabel}
+        </Link>
+      </div>
+    );
+  }
 
   // 1. KPI Card with interactive smooth sparkline + area gradient
   if (widget.widget_type === "kpi") {
