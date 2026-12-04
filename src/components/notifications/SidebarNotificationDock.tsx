@@ -151,7 +151,7 @@ function DeckCard({
   const zIndexClass = depth === 0 ? "z-30" : depth === 1 ? "z-20" : "z-10";
   const positionClass = isFront ? "relative" : "absolute inset-x-0 top-0";
   const cardSurfaceClass =
-    "rounded-2xl border border-border-subtle bg-surface shadow-[0_12px_28px_-12px_rgba(0,0,0,0.55),inset_0_1px_0_rgba(255,255,255,0.06)]";
+    "rounded-2xl border border-border-subtle bg-[#f8f9fb] dark:bg-[#14161b] shadow-[0_12px_28px_-12px_rgba(0,0,0,0.55),inset_0_1px_0_rgba(255,255,255,0.06)]";
 
   if (entry.kind === "toast") {
     const { toast } = entry;
@@ -286,7 +286,7 @@ interface SidebarNotificationDockProps {
 }
 
 export function SidebarNotificationDock({ collapsed }: SidebarNotificationDockProps) {
-  const { toasts, inboxItems, dismissedInboxIds, markAllInboxRead } = useNotifications();
+  const { toasts, inboxItems, dismissedInboxIds } = useNotifications();
   const [deckHovered, setDeckHovered] = useState(false);
   const [collapsedOpen, setCollapsedOpen] = useState(false);
 
@@ -368,21 +368,6 @@ export function SidebarNotificationDock({ collapsed }: SidebarNotificationDockPr
           />
         ))}
       </div>
-
-      {visibleInbox.length > 1 && (
-        <div className="mt-1.5 flex items-center justify-between px-1">
-          <span className="text-[10px] font-medium text-fg-subtle">
-            {visibleInbox.length} unread
-          </span>
-          <button
-            type="button"
-            onClick={markAllInboxRead}
-            className="text-[10px] font-medium text-fg-subtle hover:text-fg-default cursor-pointer"
-          >
-            Mark all read
-          </button>
-        </div>
-      )}
     </div>
   );
 }

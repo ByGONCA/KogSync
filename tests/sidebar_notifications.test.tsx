@@ -19,7 +19,7 @@ describe("SidebarNotificationDock & NotificationProvider", () => {
     expect(html).toContain('aria-label="Notifications"');
     expect(html).toContain("Personal workspace provisioned");
     expect(html).toContain("Context index ready for native notes");
-    expect(html).toContain("Mark all read");
+    expect(html).not.toContain("Mark all read");
   });
 
   it("renders compact notification badge button when sidebar is collapsed", () => {
