@@ -967,92 +967,116 @@ export function WidgetChartRenderer({
     );
   }
 
-  // 7. Activity Heatmap Grid with Column Headers, Intensity Legend & Hover Readout
+  // 7. Compact Contribution Heatmap (Little Squares + Vivid Color Ramp + Summary Rail)
   if (widget.widget_type === "heatmap") {
     const vals = primarySeries.values;
     const maxVal = Math.max(...vals, 1);
     const totalVal = vals.reduce((acc, v) => acc + v, 0);
+    const avgVal = vals.length > 0 ? Math.round((totalVal / vals.length) * 10) / 10 : 0;
     const padded =
       vals.length >= 35 ? vals.slice(0, 35) : [...vals, ...Array(35 - vals.length).fill(2)];
     const dayLabels = Array.from({ length: 7 }, (_, i) => data.labels[i] ?? `D${i + 1}`);
+    // 7 columns (Mon-Sun) x 5 weeks, or 10 columns x 7 rows? Keep 7 days as rows x 5 weeks as columns (compact little squares)
     const weeks = Array.from({ length: 5 }, (_, w) => padded.slice(w * 7, w * 7 + 7));
-    const steps = [0.12, 0.28, 0.48, 0.72, 0.96];
-    const stepOpacity = (v: number) => {
-      if (v <= 0) return steps[0];
+    const mixLevels = [0, 24, 48, 74, 100];
+    const cellLevel = (v: number) => {
+      if (v <= 0) return 0;
       const ratio = v / maxVal;
-      if (ratio >= 0.8) return steps[4];
-      if (ratio >= 0.55) return steps[3];
-      if (ratio >= 0.3) return steps[2];
-      return steps[1];
+      if (ratio >= 0.8) return 4;
+      if (ratio >= 0.55) return 3;
+      if (ratio >= 0.3) return 2;
+      return 1;
     };
+    const cellBg = (level: number) =>
+      level === 0
+        ? "var(--color-elevated)"
+        : `color-mix(in srgb, ${primaryColor} ${mixLevels[level]}%, var(--color-elevated))`;
 
     return (
-      <div className="relative space-y-2.5" onMouseLeave={() => setHoveredIdx(null)}>
-        {/* Column Day Headers */}
-        <div className="grid grid-cols-[24px_1fr] items-center gap-2">
-          <span />
-          <div className="grid grid-cols-7 gap-1.5 text-center">
-            {dayLabels.map((lbl, i) => (
-              <span
-                key={i}
-                className={`text-[10px] font-medium truncate ${
-                  hoveredIdx !== null && hoveredIdx % 7 === i
-                    ? "text-fg-default"
-                    : "text-fg-subtle"
-                }`}
-              >
-                {lbl}
-              </span>
-            ))}
-          </div>
-        </div>
-
-        {/* 5-Week x 7-Day Matrix */}
+      <div className="relative flex flex-col sm:flex-row sm:items-center justify-between gap-5" onMouseLeave={() => setHoveredIdx(null)}>
+        {/* Left: Compact Little-Square Heatmap */}
         <ChartReveal chartType="heatmap">
-          <div className="space-y-1.5">
-            {weeks.map((weekVals, wIdx) => (
-              <div key={wIdx} className="grid grid-cols-[24px_1fr] items-center gap-2">
+          <div className="inline-flex flex-col gap-1.5">
+            {/* Week column headers */}
+            <div className="grid grid-cols-[26px_repeat(5,18px)] items-center gap-1.5">
+              <span />
+              {weeks.map((_, wIdx) => (
                 <span
-                  className={`text-[10px] tabular-nums text-right ${
+                  key={wIdx}
+                  className={`text-center text-[9px] font-medium tabular-nums ${
                     hoveredIdx !== null && Math.floor(hoveredIdx / 7) === wIdx
-                      ? "font-medium text-fg-default"
+                      ? "text-fg-default"
                       : "text-fg-subtle"
                   }`}
                 >
                   W{wIdx + 1}
                 </span>
-                <div className="grid grid-cols-7 gap-1.5">
-                  {weekVals.map((v, dIdx) => {
-                    const idx = wIdx * 7 + dIdx;
-                    const opacity = stepOpacity(v);
-                    const isActive = hoveredIdx === idx;
-                    const dayName = dayLabels[dIdx];
-                    return (
-                      <div
-                        key={idx}
-                        title={`${dayName} · Week ${wIdx + 1}: ${formatValue(v, data.unit)}`}
-                        onMouseEnter={() => setHoveredIdx(idx)}
-                        style={{
-                          backgroundColor: primaryColor,
-                          opacity: hoveredIdx !== null && !isActive ? opacity * 0.4 : opacity,
-                        }}
-                        className={`h-6 rounded-[5px] border border-fg-default/[0.07] cursor-pointer transition-transform duration-150 ${
-                          isActive ? "ring-1 ring-fg-default scale-[1.04]" : ""
-                        }`}
-                      />
-                    );
-                  })}
-                </div>
+              ))}
+            </div>
+
+            {/* 7 Day rows x 5 Week columns of 18x18px squares */}
+            {dayLabels.map((dayLbl, dIdx) => (
+              <div key={dIdx} className="grid grid-cols-[26px_repeat(5,18px)] items-center gap-1.5">
+                <span
+                  className={`text-[10px] truncate ${
+                    hoveredIdx !== null && hoveredIdx % 7 === dIdx
+                      ? "font-medium text-fg-default"
+                      : "text-fg-subtle"
+                  }`}
+                >
+                  {dayLbl.slice(0, 3)}
+                </span>
+                {weeks.map((weekVals, wIdx) => {
+                  const idx = wIdx * 7 + dIdx;
+                  const val = weekVals[dIdx] ?? 0;
+                  const level = cellLevel(val);
+                  const isActive = hoveredIdx === idx;
+                  return (
+                    <div
+                      key={idx}
+                      title={`${dayLbl} · W${wIdx + 1}: ${formatValue(val, data.unit)}`}
+                      onMouseEnter={() => setHoveredIdx(idx)}
+                      style={{
+                        backgroundColor: cellBg(level),
+                        opacity: hoveredIdx !== null && !isActive ? 0.45 : 1,
+                      }}
+                      className={`h-[18px] w-[18px] rounded-[4px] border border-fg-default/[0.08] cursor-pointer transition-transform duration-150 ${
+                        isActive ? "ring-1.5 ring-fg-default scale-110" : ""
+                      }`}
+                    />
+                  );
+                })}
               </div>
             ))}
           </div>
         </ChartReveal>
 
-        {/* Footer: Active Cell Readout + Legend */}
-        <div className="flex flex-wrap items-center justify-between gap-2 pt-1 text-[10px] text-fg-subtle">
-          <div className="flex items-center gap-2 min-w-0">
-            {hoveredIdx !== null ? (
-              <span className="inline-flex items-center gap-1.5 rounded-md border border-border-subtle bg-elevated px-2 py-0.5 font-medium text-fg-default tabular-nums">
+        {/* Right: Clean Summary Stats & Color Legend */}
+        <div className="flex flex-1 flex-col justify-between gap-3 sm:items-end">
+          <div className="grid grid-cols-3 sm:grid-cols-1 gap-2 sm:text-right">
+            <div>
+              <div className="text-[10px] text-fg-subtle">Total</div>
+              <div className="text-sm font-semibold text-fg-default tabular-nums">
+                {formatValue(totalVal, data.unit)}
+              </div>
+            </div>
+            <div>
+              <div className="text-[10px] text-fg-subtle">Peak</div>
+              <div className="text-sm font-semibold tabular-nums" style={{ color: primaryColor }}>
+                {formatValue(maxVal, data.unit)}
+              </div>
+            </div>
+            <div>
+              <div className="text-[10px] text-fg-subtle">Daily Avg</div>
+              <div className="text-sm font-semibold text-fg-default tabular-nums">
+                {formatValue(avgVal, data.unit)}
+              </div>
+            </div>
+          </div>
+
+          <div className="flex flex-col sm:items-end gap-1.5">
+            {hoveredIdx !== null && (
+              <span className="inline-flex items-center gap-1.5 rounded-md border border-border-subtle bg-elevated px-2 py-0.5 text-[10px] font-medium text-fg-default tabular-nums">
                 <span
                   className="h-2 w-2 rounded-xs"
                   style={{ backgroundColor: primaryColor }}
@@ -1060,25 +1084,18 @@ export function WidgetChartRenderer({
                 {dayLabels[hoveredIdx % 7]} · W{Math.floor(hoveredIdx / 7) + 1}:{" "}
                 {formatValue(padded[hoveredIdx], data.unit)}
               </span>
-            ) : (
-              <span className="tabular-nums">
-                Total: <strong className="font-medium text-fg-default">{formatValue(totalVal, data.unit)}</strong>
-                {" · "}
-                Peak: <strong className="font-medium text-fg-default">{formatValue(maxVal, data.unit)}</strong>
-              </span>
             )}
-          </div>
-
-          <div className="flex items-center gap-1">
-            <span>Less</span>
-            {steps.map((op, i) => (
-              <span
-                key={i}
-                className="h-2.5 w-2.5 rounded-[3px] border border-fg-default/[0.08]"
-                style={{ backgroundColor: primaryColor, opacity: op }}
-              />
-            ))}
-            <span>More</span>
+            <div className="flex items-center gap-1 text-[10px] text-fg-subtle">
+              <span>Less</span>
+              {mixLevels.map((_, i) => (
+                <span
+                  key={i}
+                  className="h-2.5 w-2.5 rounded-[3px] border border-fg-default/[0.08]"
+                  style={{ backgroundColor: cellBg(i) }}
+                />
+              ))}
+              <span>More</span>
+            </div>
           </div>
         </div>
       </div>
