@@ -4187,7 +4187,7 @@ export function SettingsHealthView({
                       },
                       {
                         ecosystem: "microsoft365" as const,
-                        entryProvider: "outlook_mail",
+                        entryProvider: "outlook",
                         title: "Microsoft 365 Suite",
                         subtitle: "Outlook Mail, Calendar, Teams, OneDrive & SharePoint with one account",
                         logos: ["/Logos/microsoft.svg", "/Logos/outlook.svg", "/Logos/microsoft-onedrive.svg"],

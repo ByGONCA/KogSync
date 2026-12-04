@@ -195,6 +195,17 @@ export async function verifyIntegrationConnection(
         };
         const resourceRes = await fetchJsonCheck(resourceUrlMap[providerId], { headers });
         if (!resourceRes.ok) {
+          if (
+            (providerId === "microsoft-teams" || providerId === "sharepoint") &&
+            (resourceRes.status === 400 || resourceRes.status === 401 || resourceRes.status === 403)
+          ) {
+            return {
+              ok: false,
+              error: `${
+                providerId === "microsoft-teams" ? "Microsoft Teams" : "SharePoint"
+              } requires a Microsoft 365 Work or School account (personal accounts are not supported).`,
+            };
+          }
           return mapFailure("Microsoft 365", resourceRes.status);
         }
         return { ok: true, displayLabel: label, externalAccountId: id };

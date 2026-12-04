@@ -227,27 +227,44 @@ export async function GET(
       ? INTEGRATION_CATALOG.filter((c) => c.ecosystem === bundleEcosystem)
       : [item];
 
+    const perTargetChecks = bundleEcosystem
+      ? await Promise.all(
+          targetItems.map(async (target) => ({
+            target,
+            check:
+              target.id === provider
+                ? check
+                : await verifyIntegrationConnection(target.id, accessToken, cleanConfig),
+          }))
+        )
+      : [{ target: item, check }];
+
     const encryptedAccess = encryptToken(accessToken);
     const encryptedRefresh = refreshToken ? encryptToken(refreshToken) : null;
     const hint = maskToken(accessToken);
-    const lastError = check.ok ? null : (check.error || "Verification failed").slice(0, 500);
 
     const { data: upsertedRows, error: upsertErr } = await supabase
       .from("workspace_integrations")
       .upsert(
-        targetItems.map((target) => ({
+        perTargetChecks.map(({ target, check: itemCheck }) => ({
           workspace_id: workspace.id,
           provider_id: target.id,
           auth_type: "oauth2" as const,
-          status: nextStatus,
-          display_label: check.displayLabel ?? target.name,
-          external_account_id: check.externalAccountId ?? null,
+          status: itemCheck.ok
+            ? ("connected" as const)
+            : itemCheck.reconnectRequired
+              ? ("expired" as const)
+              : ("error" as const),
+          display_label: itemCheck.displayLabel ?? target.name,
+          external_account_id: itemCheck.externalAccountId ?? null,
           scopes: grantedScopes,
           token_hint: hint,
           config: cleanConfig,
           token_expires_at: tokenExpiresAt,
           last_verified_at: now,
-          last_error: lastError,
+          last_error: itemCheck.ok
+            ? null
+            : (itemCheck.error || "Verification failed").slice(0, 500),
           sync_status: "idle" as const,
           last_sync_error: null,
           updated_by: membership.user_id,
