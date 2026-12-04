@@ -51,9 +51,15 @@ export function resolveWidgetIntegrationLogos(
     return fromSummary;
   }
 
-  const key = widget.config?.metricKey;
+  const legacyLogosMap: Record<string, string> = {
+    "Context Queries": "live_integrations",
+    "Knowledge Sync vs. Context Retrieval": "sync_and_queries",
+    "Weekly Activity Heatmap": "workspace_activity_heatmap",
+    "Team Output Leaderboard": "workspace_leaderboard",
+  };
+  const key = widget.config?.metricKey ?? (widget.data_source === "custom" ? legacyLogosMap[widget.title] : undefined);
   if (
-    widget.data_source === "live_workspace" &&
+    (widget.data_source === "live_workspace" || Boolean(legacyLogosMap[widget.title])) &&
     (key === "integration_activity" ||
       key === "live_integrations" ||
       key === "sync_and_queries" ||
@@ -94,8 +100,23 @@ function resolveWidgetData(
   const range: OverviewRange = rangeOverride ?? cfg.range ?? "30D";
   const unit = cfg.unit ?? "";
 
-  if (widget.data_source === "finance_live") {
-    const key = cfg.metricKey ?? "finance_volume_by_provider";
+  // Auto-upgrade legacy seeded "custom" default widgets to live backend metrics
+  const LEGACY_TITLE_TO_LIVE_KEY: Record<string, string> = {
+    "Memory Distribution": "workspace_knowledge_mix",
+    "Team Capability Radar": "workspace_capability_radar",
+    "Knowledge Pipeline Funnel": "workspace_pipeline_funnel",
+    "Weekly Activity Heatmap": "workspace_activity_heatmap",
+    "Team Output Leaderboard": "workspace_leaderboard",
+    "Context Queries": "live_integrations",
+    "Knowledge Sync vs. Context Retrieval": "sync_and_queries",
+  };
+  const legacyLiveKey =
+    widget.data_source === "custom" ? LEGACY_TITLE_TO_LIVE_KEY[widget.title] : undefined;
+  const effectiveSource = legacyLiveKey ? "live_workspace" : widget.data_source;
+  const effectiveMetricKey = legacyLiveKey ?? cfg.metricKey;
+
+  if (effectiveSource === "finance_live") {
+    const key = effectiveMetricKey ?? "finance_volume_by_provider";
     const fData = financeData ?? {
       totalsByCurrency: [],
       volumeByProvider: [],
@@ -235,8 +256,8 @@ function resolveWidgetData(
     };
   }
 
-  if (widget.data_source === "live_workspace") {
-    const key = cfg.metricKey ?? "sync_and_queries";
+  if (effectiveSource === "live_workspace") {
+    const key = effectiveMetricKey ?? "sync_and_queries";
 
     if (key === "live_members") {
       const count = stats.member_count;
@@ -448,6 +469,55 @@ function resolveWidgetData(
         unit,
         target: cfg.target ?? 10,
         deltaLabel: "20-week live activity",
+        accent,
+      };
+    }
+
+    if (key === "workspace_capability_radar") {
+      const c = liveMetrics?.counts;
+      const total =
+        (c?.pages ?? 0) +
+        (c?.tasks ?? 0) +
+        (c?.whiteboards ?? 0) +
+        (c?.calendar ?? 0) +
+        (c?.aiThreads ?? 0) +
+        (c?.integrationItems ?? 0);
+      if (total === 0) {
+        return {
+          labels: [],
+          series: [{ name: "Coverage", values: [], color: accent }],
+          unit,
+          target: cfg.target ?? 10,
+          deltaLabel: "No workspace coverage yet",
+          accent,
+          emptyState: {
+            kind: "workspace" as const,
+            title: "No workspace activity yet",
+            description: "Create pages, tasks, whiteboards, or connect integrations to map workspace coverage.",
+            href: "/pages",
+            ctaLabel: "Create a page",
+          },
+        };
+      }
+      return {
+        labels: ["Pages", "Tasks", "Boards", "Calendar", "AI", "Sync"],
+        series: [
+          {
+            name: "Current",
+            values: [
+              c?.pages ?? 0,
+              c?.tasks ?? 0,
+              c?.whiteboards ?? 0,
+              c?.calendar ?? 0,
+              c?.aiThreads ?? 0,
+              c?.integrationItems ?? 0,
+            ],
+            color: accent,
+          },
+        ],
+        unit,
+        target: cfg.target ?? 10,
+        deltaLabel: `${total} total items`,
         accent,
       };
     }
@@ -1307,7 +1377,8 @@ export function WidgetChartRenderer({
   // 7. Minimalist Contribution Heatmap (20x7 Square Matrix + KogSync Color Ramp)
   if (widget.widget_type === "heatmap") {
     const vals = primarySeries.values;
-    const maxVal = Math.max(...vals, 1);
+    const maxVal = Math.max(...vals, 0);
+    const safeMax = Math.max(maxVal, 1);
     const cols = 20;
     const totalCells = cols * 7;
     const cells = Array.from({ length: totalCells }, (_, i) => {
@@ -1349,7 +1420,7 @@ export function WidgetChartRenderer({
     };
     const cellLevel = (v: number) => {
       if (v <= 0) return 0;
-      const ratio = v / maxVal;
+      const ratio = v / safeMax;
       if (ratio >= 0.8) return 4;
       if (ratio >= 0.55) return 3;
       if (ratio >= 0.3) return 2;
