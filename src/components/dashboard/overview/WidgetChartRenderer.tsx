@@ -604,7 +604,7 @@ function resolveWidgetData(
         ],
         unit,
         target: cfg.target ?? 25,
-        deltaLabel: "Last 6 weeks (live)",
+        deltaLabel: `${range} (live)`,
         accent,
       };
     }

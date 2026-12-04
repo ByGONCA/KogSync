@@ -81,7 +81,7 @@ export function AnalyticsView({
 
   useEffect(() => {
     let active = true;
-    fetch("/api/finance/summary", { cache: "no-store" })
+    fetch(`/api/finance/summary?range=${encodeURIComponent(range)}`, { cache: "no-store" })
       .then((r) => (r.ok ? r.json() : null))
       .then((data) => {
         if (active && data) setFinanceData(data);
@@ -90,7 +90,7 @@ export function AnalyticsView({
     return () => {
       active = false;
     };
-  }, [refreshTick]);
+  }, [range, refreshTick]);
 
   const activeCategory = String(activeSubTab || "overview");
   const activeCategoryLabel =
@@ -100,7 +100,9 @@ export function AnalyticsView({
     setLoading(true);
     setFetchError(null);
     try {
-      const res = await fetch("/api/overview/widgets", { cache: "no-store" });
+      const res = await fetch(`/api/overview/widgets?range=${encodeURIComponent(range)}`, {
+        cache: "no-store",
+      });
       if (!res.ok) {
         const body = await res.json().catch(() => ({}));
         throw new Error(body.error || `Failed to load overview (${res.status})`);
@@ -115,7 +117,7 @@ export function AnalyticsView({
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [range]);
 
   useEffect(() => {
     loadOverview();
