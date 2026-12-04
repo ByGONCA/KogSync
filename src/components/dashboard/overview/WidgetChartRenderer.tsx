@@ -985,8 +985,31 @@ export function WidgetChartRenderer({
       return Math.max(0, Math.round(base * (0.35 + 0.65 * wave)));
     });
 
-    const dayLabels = Array.from({ length: 7 }, (_, i) => data.labels[i] ?? `D${i + 1}`);
     const mixLevels = [0, 22, 46, 72, 100];
+    const now = new Date();
+    const offsetFromMonday = (now.getDay() + 6) % 7;
+    const currentMonday = new Date(
+      now.getFullYear(),
+      now.getMonth(),
+      now.getDate() - offsetFromMonday
+    );
+    const dateFormatter = new Intl.DateTimeFormat("en-US", {
+      weekday: "short",
+      month: "short",
+      day: "numeric",
+      year: "numeric",
+    });
+    const cellDateLabel = (idx: number) => {
+      const row = Math.floor(idx / cols);
+      const col = idx % cols;
+      const weeksAgo = cols - 1 - col;
+      const d = new Date(
+        currentMonday.getFullYear(),
+        currentMonday.getMonth(),
+        currentMonday.getDate() - weeksAgo * 7 + row
+      );
+      return dateFormatter.format(d);
+    };
     const cellLevel = (v: number) => {
       if (v <= 0) return 0;
       const ratio = v / maxVal;
@@ -1008,14 +1031,13 @@ export function WidgetChartRenderer({
             style={{ gridTemplateColumns: `repeat(${cols}, minmax(0, 1fr))` }}
           >
             {cells.map((val, idx) => {
-              const row = Math.floor(idx / cols);
-              const col = idx % cols;
               const level = cellLevel(val);
               const isActive = hoveredIdx === idx;
+              const dateLabel = cellDateLabel(idx);
               return (
                 <div
                   key={idx}
-                  title={`${dayLabels[row]} · W${col + 1}: ${formatValue(val, data.unit)}`}
+                  title={`${dateLabel}: ${formatValue(val, data.unit)}`}
                   onMouseEnter={() => setHoveredIdx(idx)}
                   style={{
                     backgroundColor: cellBg(level),
@@ -1038,8 +1060,7 @@ export function WidgetChartRenderer({
                   className="h-2 w-2 rounded-[2px]"
                   style={{ backgroundColor: primaryColor }}
                 />
-                {dayLabels[Math.floor(hoveredIdx / cols)]} · W{(hoveredIdx % cols) + 1}:{" "}
-                {formatValue(cells[hoveredIdx], data.unit)}
+                {cellDateLabel(hoveredIdx)}: {formatValue(cells[hoveredIdx], data.unit)}
               </span>
             ) : (
               <span className="tabular-nums">Peak: {formatValue(maxVal, data.unit)}</span>
