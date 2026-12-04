@@ -303,7 +303,7 @@ export function NotificationProvider({
             {/* Header */}
             <div className="flex items-start justify-between gap-3 px-5 pt-5 pb-4">
               <div className="flex items-start gap-3.5 min-w-0">
-                <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-border-subtle bg-elevated text-fg-default shadow-xs">
+                <div className="mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center text-fg-default">
                   <CategoryIcon strokeWidth={1.6} className="h-4.5 w-4.5" />
                 </div>
                 <div className="min-w-0">

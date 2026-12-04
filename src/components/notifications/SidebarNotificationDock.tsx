@@ -177,7 +177,7 @@ function DeckCard({
         }`}
       >
         <div className="flex items-start gap-2.5">
-          <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-border-subtle bg-elevated text-fg-default">
+          <div className="mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center text-fg-default">
             <ToastToneIcon tone={toast.tone} />
           </div>
           <div className="min-w-0 flex-1">
@@ -237,7 +237,7 @@ function DeckCard({
       }`}
     >
       <div className="flex items-start gap-2.5">
-        <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-border-subtle bg-elevated text-fg-default">
+        <div className="mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center text-fg-default">
           <Icon strokeWidth={1.6} className="h-4 w-4" />
         </div>
         <div className="min-w-0 flex-1">
