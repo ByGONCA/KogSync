@@ -262,8 +262,8 @@ function resolveWidgetData(
     if (key === "live_members") {
       const count = stats.member_count;
       return {
-        labels: ["M1", "M2", "M3", "M4", "M5", "Now"],
-        series: [{ name: "Members", values: [1, 1, 1, count, count, count], color: accent }],
+        labels: ["Now"],
+        series: [{ name: "Members", values: [count], color: accent }],
         unit,
         target: cfg.target ?? 10,
         deltaLabel: `${stats.owner_count} owner${stats.owner_count === 1 ? "" : "s"} · Live Workspace`,
@@ -274,23 +274,11 @@ function resolveWidgetData(
     if (key === "live_widgets") {
       const count = stats.widget_count;
       return {
-        labels: ["Start", "Q1", "Q2", "Q3", "Now"],
-        series: [
-          {
-            name: "Widgets",
-            values: [
-              1,
-              Math.max(1, Math.floor(count * 0.4)),
-              Math.max(1, Math.floor(count * 0.7)),
-              Math.max(1, count - 1),
-              count,
-            ],
-            color: accent,
-          },
-        ],
+        labels: ["Active"],
+        series: [{ name: "Widgets", values: [count], color: accent }],
         unit,
         target: cfg.target ?? 16,
-        deltaLabel: `${stats.snapshot_count} metric points synced`,
+        deltaLabel: `${liveMetrics?.counts.pages ?? 0} pages · ${liveMetrics?.counts.tasks ?? 0} tasks`,
         accent,
       };
     }
@@ -567,6 +555,26 @@ function resolveWidgetData(
     }
 
     if (liveMetrics && liveMetrics.activityTrend.length > 0) {
+      const hasActivity = liveMetrics.activityTrend.some(
+        (t) => t.workspaceCount > 0 || t.integrationCount > 0
+      );
+      if (!hasActivity) {
+        return {
+          labels: [],
+          series: [{ name: "Activity", values: [], color: accent }],
+          unit,
+          target: cfg.target ?? 25,
+          deltaLabel: "No activity recorded yet",
+          accent,
+          emptyState: {
+            kind: "workspace" as const,
+            title: "No activity recorded yet",
+            description: "Create a page, task, or connect an integration to see your 6-week activity trend.",
+            href: "/pages",
+            ctaLabel: "Create a page",
+          },
+        };
+      }
       return {
         labels: liveMetrics.activityTrend.map((t) => t.label),
         series: [
@@ -642,11 +650,26 @@ function resolveWidgetData(
     }
   }
 
-  const labels = cfg.labels && cfg.labels.length > 0 ? cfg.labels : ["A", "B", "C", "D", "E"];
-  const series =
-    cfg.series && cfg.series.length > 0
-      ? cfg.series
-      : [{ name: widget.title, values: [24, 48, 36, 62, 54], color: accent }];
+  if (!cfg.series || cfg.series.length === 0) {
+    return {
+      labels: [],
+      series: [{ name: widget.title, values: [], color: accent }],
+      unit,
+      target: cfg.target ?? 100,
+      deltaLabel: "No data configured",
+      accent,
+      emptyState: {
+        kind: "workspace" as const,
+        title: "No data connected",
+        description: "Edit this widget in Overview Edit Mode or connect an integration to populate it.",
+        href: "/settings/integrations",
+        ctaLabel: "Connect integration",
+      },
+    };
+  }
+
+  const labels = cfg.labels && cfg.labels.length > 0 ? cfg.labels : cfg.series[0].values.map((_, i) => `#${i + 1}`);
+  const series = cfg.series;
 
   return {
     labels,
