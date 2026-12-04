@@ -37,6 +37,7 @@ import { Button } from "@/components/ui/button";
 import {
   FastSpinner,
   IndeterminateBar,
+  ScrollReveal,
   ShimmerSkeleton,
   TabTransition,
   TextShimmer,
@@ -1364,8 +1365,12 @@ export function EmailsView() {
                         const isChecked = checkedKeys.has(key);
                         const meta = PROVIDER_META[item.provider];
                         return (
-                          <div
+                          <ScrollReveal
                             key={key}
+                            variant="up"
+                            delayMs={(entryIdx % 6) * 25}
+                          >
+                          <div
                             className={`group relative flex w-full items-start gap-3 px-3.5 py-3 hover:bg-elevated/50 ${
                               isSelected ? "bg-elevated/80 border-l-2 border-l-brand-primary" : ""
                             }`}
@@ -1525,6 +1530,7 @@ export function EmailsView() {
                               </button>
                             </div>
                           </div>
+                          </ScrollReveal>
                         );
                       })}
                     </div>

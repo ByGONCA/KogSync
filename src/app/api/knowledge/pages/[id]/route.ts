@@ -11,12 +11,21 @@ import {
   hasForbiddenDataUri,
   PAGE_CONTENT_MAX_BYTES,
 } from "@/lib/knowledge/page-blocks";
+import { isValidPageCoverUrl } from "@/lib/knowledge/appearance";
 
 const UuidSchema = z.string().uuid();
 
 const UpdatePageSchema = z.object({
   title: z.string().trim().min(1).max(160).optional(),
   folderId: z.string().uuid().nullable().optional(),
+  icon: z.string().trim().max(32).nullable().optional(),
+  coverUrl: z
+    .string()
+    .trim()
+    .max(500)
+    .refine(isValidPageCoverUrl, { message: "Invalid cover preset or HTTPS image URL" })
+    .nullable()
+    .optional(),
   starred: z.boolean().optional(),
   visibility: z.enum(["workspace", "owner_only"]).optional(),
   aiIndexable: z.boolean().optional(),
@@ -67,7 +76,7 @@ export async function GET(
     let getQuery = supabase
       .from("knowledge_pages")
       .select(
-        "id, title, folder_id, excerpt, content, starred, visibility, ai_indexable, verified_at, verified_by, verified_until, created_by, updated_at"
+        "id, title, folder_id, icon, cover_url, excerpt, content, starred, visibility, ai_indexable, verified_at, verified_by, verified_until, created_by, updated_at"
       )
       .eq("id", id)
       .eq("workspace_id", workspace.id);
@@ -132,7 +141,7 @@ export async function PATCH(
     let fetchQuery = supabase
       .from("knowledge_pages")
       .select(
-        "id, title, folder_id, excerpt, content, starred, visibility, ai_indexable, verified_at, verified_by, verified_until, created_by, updated_at"
+        "id, title, folder_id, icon, cover_url, excerpt, content, starred, visibility, ai_indexable, verified_at, verified_by, verified_until, created_by, updated_at"
       )
       .eq("id", id)
       .eq("workspace_id", workspace.id);
@@ -160,6 +169,9 @@ export async function PATCH(
     const nextTitle = parsed.data.title ?? existing.title;
     const nextFolderId =
       parsed.data.folderId !== undefined ? parsed.data.folderId : existing.folder_id;
+    const nextIcon = parsed.data.icon !== undefined ? parsed.data.icon : existing.icon;
+    const nextCoverUrl =
+      parsed.data.coverUrl !== undefined ? parsed.data.coverUrl : existing.cover_url;
     const nextStarred =
       parsed.data.starred !== undefined ? parsed.data.starred : existing.starred;
     const nextVisibility =
@@ -179,6 +191,8 @@ export async function PATCH(
       JSON.stringify([
         existing.title,
         existing.folder_id,
+        existing.icon,
+        existing.cover_url,
         existing.starred,
         existing.visibility,
         existing.ai_indexable,
@@ -190,6 +204,8 @@ export async function PATCH(
       JSON.stringify([
         nextTitle,
         nextFolderId,
+        nextIcon,
+        nextCoverUrl,
         nextStarred,
         nextVisibility,
         nextAiIndexable,
@@ -207,6 +223,8 @@ export async function PATCH(
       .update({
         ...(nextTitle !== existing.title ? { title: nextTitle } : {}),
         ...(nextFolderId !== existing.folder_id ? { folder_id: nextFolderId } : {}),
+        ...(nextIcon !== existing.icon ? { icon: nextIcon } : {}),
+        ...(nextCoverUrl !== existing.cover_url ? { cover_url: nextCoverUrl } : {}),
         ...(nextStarred !== existing.starred ? { starred: nextStarred } : {}),
         ...(nextVisibility !== existing.visibility ? { visibility: nextVisibility } : {}),
         ...(nextAiIndexable !== existing.ai_indexable ? { ai_indexable: nextAiIndexable } : {}),
@@ -217,7 +235,7 @@ export async function PATCH(
       .eq("id", id)
       .eq("workspace_id", workspace.id)
       .select(
-        "id, title, folder_id, excerpt, content, starred, visibility, ai_indexable, verified_at, verified_by, verified_until, created_by, updated_at"
+        "id, title, folder_id, icon, cover_url, excerpt, content, starred, visibility, ai_indexable, verified_at, verified_by, verified_until, created_by, updated_at"
       )
       .single();
 

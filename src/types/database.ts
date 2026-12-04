@@ -663,10 +663,12 @@ export type Database = {
         Row: {
           ai_indexable: boolean
           content: string
+          cover_url: string | null
           created_at: string
           created_by: string
           excerpt: string
           folder_id: string | null
+          icon: string | null
           id: string
           starred: boolean
           title: string
@@ -680,10 +682,12 @@ export type Database = {
         Insert: {
           ai_indexable?: boolean
           content?: string
+          cover_url?: string | null
           created_at?: string
           created_by?: string
           excerpt?: string
           folder_id?: string | null
+          icon?: string | null
           id?: string
           starred?: boolean
           title: string
@@ -697,10 +701,12 @@ export type Database = {
         Update: {
           ai_indexable?: boolean
           content?: string
+          cover_url?: string | null
           created_at?: string
           created_by?: string
           excerpt?: string
           folder_id?: string | null
+          icon?: string | null
           id?: string
           starred?: boolean
           title?: string
@@ -1124,6 +1130,108 @@ export type Database = {
           },
         ]
       }
+      fx_rate_cache: {
+        Row: {
+          base_currency: string
+          fetched_at: string
+          quote_currency: string
+          rate: number
+        }
+        Insert: {
+          base_currency: string
+          fetched_at?: string
+          quote_currency: string
+          rate: number
+        }
+        Update: {
+          base_currency?: string
+          fetched_at?: string
+          quote_currency?: string
+          rate?: number
+        }
+        Relationships: []
+      }
+      workspace_finance_reconciliations: {
+        Row: {
+          confidence: number
+          created_at: string
+          created_by: string | null
+          id: string
+          linked_item_id: string
+          match_reason: string
+          primary_item_id: string
+          status: string
+          updated_at: string
+          workspace_id: string
+        }
+        Insert: {
+          confidence?: number
+          created_at?: string
+          created_by?: string | null
+          id?: string
+          linked_item_id: string
+          match_reason?: string
+          primary_item_id: string
+          status?: string
+          updated_at?: string
+          workspace_id: string
+        }
+        Update: {
+          confidence?: number
+          created_at?: string
+          created_by?: string | null
+          id?: string
+          linked_item_id?: string
+          match_reason?: string
+          primary_item_id?: string
+          status?: string
+          updated_at?: string
+          workspace_id?: string
+        }
+        Relationships: []
+      }
+      workspace_finance_settings: {
+        Row: {
+          auto_sync_interval_minutes: number
+          created_at: string
+          default_range: string
+          fx_mode: string
+          manual_fx_rates: Json
+          monthly_revenue_target: number | null
+          primary_currency: string
+          show_multi_currency: boolean
+          updated_at: string
+          updated_by: string | null
+          workspace_id: string
+        }
+        Insert: {
+          auto_sync_interval_minutes?: number
+          created_at?: string
+          default_range?: string
+          fx_mode?: string
+          manual_fx_rates?: Json
+          monthly_revenue_target?: number | null
+          primary_currency?: string
+          show_multi_currency?: boolean
+          updated_at?: string
+          updated_by?: string | null
+          workspace_id: string
+        }
+        Update: {
+          auto_sync_interval_minutes?: number
+          created_at?: string
+          default_range?: string
+          fx_mode?: string
+          manual_fx_rates?: Json
+          monthly_revenue_target?: number | null
+          primary_currency?: string
+          show_multi_currency?: boolean
+          updated_at?: string
+          updated_by?: string | null
+          workspace_id?: string
+        }
+        Relationships: []
+      }
       workspace_integration_items: {
         Row: {
           ai_indexable: boolean
@@ -1202,6 +1310,111 @@ export type Database = {
           },
         ]
       }
+      workspace_member_roles: {
+        Row: {
+          assigned_by: string | null
+          created_at: string
+          role_id: string
+          user_id: string
+          workspace_id: string
+        }
+        Insert: {
+          assigned_by?: string | null
+          created_at?: string
+          role_id: string
+          user_id: string
+          workspace_id: string
+        }
+        Update: {
+          assigned_by?: string | null
+          created_at?: string
+          role_id?: string
+          user_id?: string
+          workspace_id?: string
+        }
+        Relationships: []
+      }
+      workspace_roles: {
+        Row: {
+          color: string
+          created_at: string
+          id: string
+          is_default: boolean
+          name: string
+          permissions: Json
+          position: number
+          updated_at: string
+          workspace_id: string
+        }
+        Insert: {
+          color?: string
+          created_at?: string
+          id?: string
+          is_default?: boolean
+          name: string
+          permissions?: Json
+          position?: number
+          updated_at?: string
+          workspace_id: string
+        }
+        Update: {
+          color?: string
+          created_at?: string
+          id?: string
+          is_default?: boolean
+          name?: string
+          permissions?: Json
+          position?: number
+          updated_at?: string
+          workspace_id?: string
+        }
+        Relationships: []
+      }
+      workspace_visibility_rules: {
+        Row: {
+          allowed_role_ids: string[]
+          allowed_user_ids: string[]
+          created_at: string
+          denied_role_ids: string[]
+          denied_user_ids: string[]
+          id: string
+          mode: string
+          target_key: string
+          target_type: string
+          updated_at: string
+          updated_by: string | null
+          workspace_id: string
+        }
+        Insert: {
+          allowed_role_ids?: string[]
+          allowed_user_ids?: string[]
+          created_at?: string
+          denied_role_ids?: string[]
+          denied_user_ids?: string[]
+          id?: string
+          mode?: string
+          target_key: string
+          target_type: string
+          updated_at?: string
+          updated_by?: string | null
+          workspace_id: string
+        }
+        Update: {
+          allowed_role_ids?: string[]
+          allowed_user_ids?: string[]
+          created_at?: string
+          denied_role_ids?: string[]
+          denied_user_ids?: string[]
+          id?: string
+          mode?: string
+          target_key?: string
+          target_type?: string
+          updated_at?: string
+          updated_by?: string | null
+          workspace_id?: string
+        }
+        Relationships: []
+      }
       workspace_integration_secrets: {
         Row: {
           encrypted_access_token: string | null
@@ -1247,6 +1460,7 @@ export type Database = {
       workspace_integrations: {
         Row: {
           auth_type: string
+          auto_sync_enabled: boolean
           config: Json
           created_at: string
           display_label: string | null
@@ -1256,6 +1470,7 @@ export type Database = {
           last_sync_error: string | null
           last_synced_at: string | null
           last_verified_at: string | null
+          next_sync_at: string | null
           provider_id: string
           refresh_lock_owner: string | null
           refresh_lock_until: string | null
@@ -1272,6 +1487,7 @@ export type Database = {
         }
         Insert: {
           auth_type: string
+          auto_sync_enabled?: boolean
           config?: Json
           created_at?: string
           display_label?: string | null
@@ -1281,6 +1497,7 @@ export type Database = {
           last_sync_error?: string | null
           last_synced_at?: string | null
           last_verified_at?: string | null
+          next_sync_at?: string | null
           provider_id: string
           refresh_lock_owner?: string | null
           refresh_lock_until?: string | null
@@ -1297,6 +1514,7 @@ export type Database = {
         }
         Update: {
           auth_type?: string
+          auto_sync_enabled?: boolean
           config?: Json
           created_at?: string
           display_label?: string | null
@@ -1306,6 +1524,7 @@ export type Database = {
           last_sync_error?: string | null
           last_synced_at?: string | null
           last_verified_at?: string | null
+          next_sync_at?: string | null
           provider_id?: string
           refresh_lock_owner?: string | null
           refresh_lock_until?: string | null
@@ -1790,3 +2009,7 @@ export type WorkspaceAiCredentialRow = Database["public"]["Tables"]["workspace_a
 export type WorkspaceIntegrationRow = Database["public"]["Tables"]["workspace_integrations"]["Row"];
 export type WorkspaceIntegrationSecretRow = Database["public"]["Tables"]["workspace_integration_secrets"]["Row"];
 export type OAuthStateRow = Database["public"]["Tables"]["oauth_states"]["Row"];
+export type WorkspaceRoleRow = Database["public"]["Tables"]["workspace_roles"]["Row"];
+export type WorkspaceMemberRoleRow = Database["public"]["Tables"]["workspace_member_roles"]["Row"];
+export type WorkspaceVisibilityRuleRow = Database["public"]["Tables"]["workspace_visibility_rules"]["Row"];
+export type WorkspaceFinanceSettingsRow = Database["public"]["Tables"]["workspace_finance_settings"]["Row"];

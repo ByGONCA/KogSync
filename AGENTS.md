@@ -14,13 +14,16 @@
 > **Agent Scope**: The AI agent's role is strictly limited to establishing, auditing, hardening, and maintaining the technical foundation, developer tooling, and architectural integrity.
 > **Strict Prohibition**: Do **NOT** autonomously implement product features (native notes, editor, connectors, sync engine, background workers, chunking, embeddings, AI chat, Context Workspace, search, Stripe, desktop apps). Do not interpret incomplete product functionality as an invitation to implement it.
 
-### Mandatory Notion Governance Check
-- **Read Notion First**: Before planning or making any architectural, security, database, or foundation change, every agent **must** consult KogSync's canonical Notion pages via Notion MCP (following `.agents/skills/kogsync-notion-sync/SKILL.md`):
+### Mandatory Notion Connection Preflight & Governance Check
+- **Verify Notion Connection on Every Run**: At the start of every task or session, check Notion MCP connectivity (e.g., `API-get-self` or retrieving a canonical page).
+  - If Notion MCP is disconnected or failing, attempt to diagnose/reconnect via sanctioned MCP/config paths (never bypassing permissions or auth controls).
+  - If Notion access still cannot be established, **stop and report the connection error to the user immediately** so they can grant or restore access.
+- **Read Notion First & Use Throughout Development**: Before planning or making any architectural, security, database, or foundation change, every agent **must** consult KogSync's canonical Notion pages via Notion MCP (following `.agents/skills/kogsync-notion-sync/SKILL.md`):
   - `KogSync Security & Compliance Policy` (`42002be0-ad35-817f-b334-d0a1ed819e34`)
   - `KogSync Architecture Guide` (`42002be0-ad35-81bb-a223-ccecf620cadd`)
   - `Project settings` (`42002be0-ad35-8175-9941-da540ad9aca2`)
   - `KogSync AI Workflow` (`42002be0-ad35-8142-8678-d601a2034844`)
-- **Enforce Approved Standards**: Follow all owner-approved security, RLS, API protection, database performance/low-cost, and 3-tier data-placement rules documented in Notion and this file. If Notion MCP is unavailable in a session, report that gap explicitly before proceeding.
+- **Enforce Approved Standards & Sync Conclusions**: Follow all owner-approved security, RLS, API protection, database performance/low-cost, and 3-tier data-placement rules documented in Notion and this file. Whenever a significant architectural decision, conclusion, tooling setup, or foundation milestone is completed, update the relevant canonical Notion page(s) with verified facts (never secrets).
 
 ---
 
@@ -93,6 +96,14 @@ When database migrations or RLS policies change, also execute the SQL integratio
 ```bash
 psql -h 127.0.0.1 -p 54322 -U postgres -d postgres -f supabase/tests/database_rls_integration.sql
 ```
+
+### 4.1 Git, Branching, Push & Pull Request Workflow
+- **Pull Before Starting:** Before starting new work or creating a branch, check `git status` and sync with `origin/main` (`git fetch origin` / `git pull --rebase` on clean `main`) so you do not build on stale code.
+- **Work on Branches / Worktrees (No Direct Pushes to `main`):** Do all implementation work on a dedicated branch (`feat/...`, `fix/...`, `chore/...`) or Orca worktree. Never push directly to `main` unless the owner explicitly instructs it.
+- **Verify Before Pushing:** Do not push a branch until `npm run verify` passes (Exit Code 0) and you have checked `git diff` for unintended changes or secrets.
+- **Open a Pull Request for Automated Review:** Push your branch and open a Pull Request on `ByGONCA/KogSync` (or push updates to the open PR) when a slice is ready for review. Opening or pushing to a PR automatically triggers **`Ship-Gatekeeper`** (`pr_opened` / `pr_pushed`) to audit the diff and log its `SHIP` / `FIX FIRST` verdict to Notion.
+- **Never Auto-Merge:** AI agents must **never** merge a Pull Request on their own. Only the owner merges PRs after reviewing `Ship-Gatekeeper`'s verdict. Merging a PR automatically triggers **`Launch-Voice`** (`pr_merged`) to draft the changelog and check Notion docs.
+- **No Destructive Git Commands:** Never run `git push --force`, `git reset --hard`, or delete remote branches without explicit owner approval.
 
 ---
 

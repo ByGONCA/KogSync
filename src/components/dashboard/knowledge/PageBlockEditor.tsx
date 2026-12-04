@@ -20,6 +20,7 @@ import {
   Heading1,
   Heading2,
   Heading3,
+  Image as ImageIcon,
   Info,
   Lightbulb,
   List,
@@ -27,10 +28,12 @@ import {
   Minus,
   Plus,
   Quote,
+  Smile,
   StickyNote,
   Table2,
   Trash2,
   Type,
+  X,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
@@ -60,6 +63,18 @@ import type { KnowledgePage } from "./types";
 import { PageWidgetBlock } from "./PageWidgetBlock";
 import { PageDatabaseBlock } from "./PageDatabaseBlock";
 import { PageGovernanceBar } from "./PageGovernanceBar";
+import {
+  isValidPageCoverUrl,
+  PAGE_COVER_PRESETS,
+  PAGE_ICON_PRESETS,
+  resolvePageCoverGradient,
+} from "@/lib/knowledge/appearance";
+import {
+  findAdjacentEditableBlockIndex,
+  getLineColumnInfo,
+  isCursorOnEdgeLine,
+  placeCursorAtEdgeLine,
+} from "@/lib/knowledge/block-navigation";
 
 interface PageBlockEditorProps {
   page: KnowledgePage;
@@ -70,6 +85,8 @@ interface PageBlockEditorProps {
     updates: { title?: string; content?: string; excerpt?: string }
   ) => Promise<{ ok: boolean; error?: string }>;
   onUpdatePageMeta?: (patch: {
+    icon?: string | null;
+    coverUrl?: string | null;
     visibility?: "workspace" | "owner_only";
     verifiedAt?: string | null;
     verifiedUntil?: string | null;
@@ -344,6 +361,8 @@ function AutoResizeTextarea({
   onChange,
   onKeyDown,
   onPaste,
+  onFocus,
+  onBlur,
   placeholder,
   className,
   textareaRef,
@@ -353,6 +372,8 @@ function AutoResizeTextarea({
   onChange: (val: string) => void;
   onKeyDown?: (e: React.KeyboardEvent<HTMLTextAreaElement>) => void;
   onPaste?: (e: React.ClipboardEvent<HTMLTextAreaElement>) => void;
+  onFocus?: () => void;
+  onBlur?: () => void;
   placeholder?: string;
   className?: string;
   textareaRef?: (el: HTMLTextAreaElement | null) => void;
@@ -378,6 +399,8 @@ function AutoResizeTextarea({
       onChange={(e) => onChange(e.target.value)}
       onKeyDown={onKeyDown}
       onPaste={onPaste}
+      onFocus={onFocus}
+      onBlur={onBlur}
       placeholder={placeholder}
       aria-label={ariaLabel}
       className={`w-full resize-none overflow-hidden bg-transparent focus:outline-none ${className ?? ""}`}
@@ -430,6 +453,12 @@ export function PageBlockEditor({
     page.content ?? `# ${page.title}\n\n${page.excerpt || ""}`.trim();
 
   const [title, setTitle] = useState(page.title);
+  const [icon, setIcon] = useState<string | null>(page.icon ?? null);
+  const [coverUrl, setCoverUrl] = useState<string | null>(page.coverUrl ?? null);
+  const [iconPickerOpen, setIconPickerOpen] = useState(false);
+  const [coverPickerOpen, setCoverPickerOpen] = useState(false);
+  const [customCoverInput, setCustomCoverInput] = useState("");
+  const [coverError, setCoverError] = useState<string | null>(null);
   const [blocks, setBlocks] = useState<PageBlock[]>(() =>
     parseMarkdownToBlocks(initialContent)
   );
@@ -445,15 +474,111 @@ export function PageBlockEditor({
   const [slashTargetId, setSlashTargetId] = useState<string | null>(null);
   const [slashQuery, setSlashQuery] = useState("");
   const [slashIndex, setSlashIndex] = useState(0);
+  const [focusedBlockId, setFocusedBlockId] = useState<string | null>(null);
 
+  const titleInputRef = useRef<HTMLInputElement | null>(null);
+  const slashMenuRef = useRef<HTMLDivElement | null>(null);
+  const appearanceControlsRef = useRef<HTMLDivElement | null>(null);
   const inputRefs = useRef<Record<string, HTMLTextAreaElement | null>>({});
   const pendingFocusId = useRef<string | null>(null);
+  const pendingCursorOffset = useRef<number | null>(null);
   const lastSavedSignatureRef = useRef<string>(
     `${page.title}\0${serializeBlocksToMarkdown(parseMarkdownToBlocks(initialContent))}`
   );
   const saveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const latestStateRef = useRef({ title, blocks, pageId: page.id });
   latestStateRef.current = { title, blocks, pageId: page.id };
+
+  useEffect(() => {
+    setIcon(page.icon ?? null);
+    setCoverUrl(page.coverUrl ?? null);
+    setIconPickerOpen(false);
+    setCoverPickerOpen(false);
+    setCoverError(null);
+    if (page.title === "Untitled" && (page.content ?? "").trim() === "") {
+      requestAnimationFrame(() => {
+        titleInputRef.current?.focus();
+        titleInputRef.current?.select();
+      });
+    }
+  }, [page.id, page.icon, page.coverUrl, page.title, page.content]);
+
+  const persistAppearance = useCallback(
+    async (patch: { icon?: string | null; coverUrl?: string | null }) => {
+      if (patch.icon !== undefined) setIcon(patch.icon);
+      if (patch.coverUrl !== undefined) setCoverUrl(patch.coverUrl);
+      onUpdatePageMeta?.(patch);
+      try {
+        const res = await fetch(`/api/knowledge/pages/${page.id}`, {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(patch),
+        });
+        if (!res.ok) {
+          const data = await res.json().catch(() => ({}));
+          setCoverError(typeof data.error === "string" ? data.error : "Failed to save appearance");
+        }
+      } catch {
+        setCoverError("Failed to save appearance");
+      }
+    },
+    [page.id, onUpdatePageMeta]
+  );
+
+  useEffect(() => {
+    if (!slashTargetId) return;
+    const activeEl = slashMenuRef.current?.querySelector<HTMLElement>(
+      '[data-slash-active="true"]'
+    );
+    activeEl?.scrollIntoView({ block: "nearest" });
+  }, [slashIndex, slashTargetId]);
+
+  useEffect(() => {
+    if (!slashTargetId) return;
+    const onPointerDown = (e: PointerEvent) => {
+      if (slashMenuRef.current && !slashMenuRef.current.contains(e.target as Node)) {
+        setSlashTargetId(null);
+        setSlashQuery("");
+      }
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        setSlashTargetId(null);
+        setSlashQuery("");
+      }
+    };
+    document.addEventListener("pointerdown", onPointerDown);
+    document.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.removeEventListener("pointerdown", onPointerDown);
+      document.removeEventListener("keydown", onKeyDown);
+    };
+  }, [slashTargetId]);
+
+  useEffect(() => {
+    if (!iconPickerOpen && !coverPickerOpen) return;
+    const onPointerDown = (e: PointerEvent) => {
+      if (
+        appearanceControlsRef.current &&
+        !appearanceControlsRef.current.contains(e.target as Node)
+      ) {
+        setIconPickerOpen(false);
+        setCoverPickerOpen(false);
+      }
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        setIconPickerOpen(false);
+        setCoverPickerOpen(false);
+      }
+    };
+    document.addEventListener("pointerdown", onPointerDown);
+    document.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.removeEventListener("pointerdown", onPointerDown);
+      document.removeEventListener("keydown", onKeyDown);
+    };
+  }, [iconPickerOpen, coverPickerOpen]);
 
   // Sync when switching to a different page or when lazy-loaded content arrives
   useEffect(() => {
@@ -492,13 +617,21 @@ export function PageBlockEditor({
     )}`;
   }, [page.id, page.content, page.title, page.excerpt]);
 
-  // Focus newly inserted block
+  // Focus newly inserted block (and restore exact cursor offset when splitting/merging)
   useEffect(() => {
     if (!pendingFocusId.current) return;
     const id = pendingFocusId.current;
+    const offset = pendingCursorOffset.current;
     pendingFocusId.current = null;
+    pendingCursorOffset.current = null;
     requestAnimationFrame(() => {
-      inputRefs.current[id]?.focus();
+      const el = inputRefs.current[id];
+      if (!el) return;
+      el.focus();
+      if (offset !== null) {
+        const clamped = Math.min(Math.max(0, offset), el.value.length);
+        el.setSelectionRange(clamped, clamped);
+      }
     });
   }, [blocks]);
 
@@ -840,8 +973,30 @@ export function PageBlockEditor({
       }
     }
 
+    if ((e.altKey || ((e.metaKey || e.ctrlKey) && e.shiftKey)) && e.key === "ArrowUp") {
+      e.preventDefault();
+      pendingFocusId.current = block.id;
+      pendingCursorOffset.current = e.currentTarget.selectionStart;
+      moveBlock(block.id, -1);
+      return;
+    }
+    if ((e.altKey || ((e.metaKey || e.ctrlKey) && e.shiftKey)) && e.key === "ArrowDown") {
+      e.preventDefault();
+      pendingFocusId.current = block.id;
+      pendingCursorOffset.current = e.currentTarget.selectionStart;
+      moveBlock(block.id, 1);
+      return;
+    }
+
+    if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "d") {
+      e.preventDefault();
+      duplicateBlock(block.id);
+      return;
+    }
+
     if (e.key === "Enter" && !e.shiftKey) {
       e.preventDefault();
+      const el = e.currentTarget;
       const currentText = "text" in block ? block.text : "";
       const isListType =
         block.type === "bullet" || block.type === "numbered" || block.type === "todo";
@@ -851,53 +1006,227 @@ export function PageBlockEditor({
         return;
       }
 
+      const selStart = el.selectionStart ?? currentText.length;
+      const selEnd = el.selectionEnd ?? selStart;
+      const before = currentText.slice(0, selStart);
+      const after = currentText.slice(selEnd);
+
       const nextType: PageBlockType = isListType ? block.type : "paragraph";
-      insertBlockAfter(block.id, createDefaultBlock(nextType));
+      const created = createDefaultBlock(nextType);
+      const newBlock: PageBlock =
+        "text" in created ? { ...created, text: after } : created;
+
+      pendingFocusId.current = newBlock.id;
+      pendingCursorOffset.current = 0;
+      setBlocks((prev) => {
+        const idx = prev.findIndex((b) => b.id === block.id);
+        if (idx === -1) return [...prev, newBlock];
+        const updatedCurrent =
+          "text" in block ? { ...block, text: before } : block;
+        return [
+          ...prev.slice(0, idx),
+          updatedCurrent,
+          newBlock,
+          ...prev.slice(idx + 1),
+        ];
+      });
       return;
     }
 
     if (e.key === "Backspace") {
+      const el = e.currentTarget;
       const currentText = "text" in block ? block.text : "";
-      if (currentText === "" && blocks.length > 1) {
+      const atStart = el.selectionStart === 0 && el.selectionEnd === 0;
+
+      if (atStart && block.type !== "paragraph") {
         e.preventDefault();
-        if (block.type !== "paragraph") {
-          turnIntoBlock(block.id, "paragraph");
-        } else {
+        pendingCursorOffset.current = 0;
+        turnIntoBlock(block.id, "paragraph");
+        return;
+      }
+
+      if (atStart && blocks.length > 1) {
+        if (currentText === "") {
+          e.preventDefault();
+          const prevIdx = findAdjacentEditableBlockIndex(
+            blocks,
+            index,
+            -1,
+            (id) => Boolean(inputRefs.current[id])
+          );
+          if (prevIdx !== -1) {
+            const prevBlock = blocks[prevIdx]!;
+            pendingCursorOffset.current =
+              "text" in prevBlock ? prevBlock.text.length : 0;
+          }
           deleteBlock(block.id);
+          return;
+        }
+
+        // Merge non-empty paragraph text into the end of the previous text block
+        const prevBlock = blocks[index - 1];
+        if (prevBlock && "text" in prevBlock) {
+          e.preventDefault();
+          const joinOffset = prevBlock.text.length;
+          pendingFocusId.current = prevBlock.id;
+          pendingCursorOffset.current = joinOffset;
+          setBlocks((prev) =>
+            prev
+              .map((b) =>
+                b.id === prevBlock.id && "text" in b
+                  ? { ...b, text: b.text + currentText }
+                  : b
+              )
+              .filter((b) => b.id !== block.id)
+          );
+          return;
+        }
+      }
+    }
+
+    if (e.key === "ArrowUp") {
+      const el = e.currentTarget;
+      if (isCursorOnEdgeLine(el, "first")) {
+        e.preventDefault();
+        const { columnInLine } = getLineColumnInfo(el.value, el.selectionStart);
+        const prevIdx = findAdjacentEditableBlockIndex(
+          blocks,
+          index,
+          -1,
+          (id) => Boolean(inputRefs.current[id])
+        );
+        if (prevIdx !== -1) {
+          const prevEl = inputRefs.current[blocks[prevIdx]!.id];
+          if (prevEl) {
+            placeCursorAtEdgeLine(prevEl, "last", columnInLine);
+          }
+        } else if (titleInputRef.current) {
+          const titleEl = titleInputRef.current;
+          const pos = Math.min(columnInLine, titleEl.value.length);
+          titleEl.focus();
+          titleEl.setSelectionRange(pos, pos);
         }
         return;
       }
     }
 
-    if (e.key === "ArrowUp" && index > 0) {
+    if (e.key === "ArrowDown") {
       const el = e.currentTarget;
-      if (el.selectionStart === 0 && el.selectionEnd === 0) {
-        const prev = blocks[index - 1];
-        if (prev && inputRefs.current[prev.id]) {
+      if (isCursorOnEdgeLine(el, "last")) {
+        const nextIdx = findAdjacentEditableBlockIndex(
+          blocks,
+          index,
+          1,
+          (id) => Boolean(inputRefs.current[id])
+        );
+        if (nextIdx !== -1) {
           e.preventDefault();
-          inputRefs.current[prev.id]?.focus();
+          const { columnInLine } = getLineColumnInfo(el.value, el.selectionEnd);
+          const nextEl = inputRefs.current[blocks[nextIdx]!.id];
+          if (nextEl) {
+            placeCursorAtEdgeLine(nextEl, "first", columnInLine);
+          }
         }
+        return;
       }
     }
 
-    if (e.key === "ArrowDown" && index < blocks.length - 1) {
+    if (e.key === "ArrowLeft") {
       const el = e.currentTarget;
-      if (el.selectionStart === el.value.length && el.selectionEnd === el.value.length) {
-        const next = blocks[index + 1];
-        if (next && inputRefs.current[next.id]) {
-          e.preventDefault();
-          inputRefs.current[next.id]?.focus();
+      if (el.selectionStart === 0 && el.selectionEnd === 0) {
+        e.preventDefault();
+        const prevIdx = findAdjacentEditableBlockIndex(
+          blocks,
+          index,
+          -1,
+          (id) => Boolean(inputRefs.current[id])
+        );
+        if (prevIdx !== -1) {
+          const prevEl = inputRefs.current[blocks[prevIdx]!.id];
+          if (prevEl) {
+            const end = prevEl.value.length;
+            prevEl.focus();
+            prevEl.setSelectionRange(end, end);
+          }
+        } else if (titleInputRef.current) {
+          const titleEl = titleInputRef.current;
+          const end = titleEl.value.length;
+          titleEl.focus();
+          titleEl.setSelectionRange(end, end);
         }
+        return;
+      }
+    }
+
+    if (e.key === "ArrowRight") {
+      const el = e.currentTarget;
+      if (
+        el.selectionStart === el.value.length &&
+        el.selectionEnd === el.value.length
+      ) {
+        const nextIdx = findAdjacentEditableBlockIndex(
+          blocks,
+          index,
+          1,
+          (id) => Boolean(inputRefs.current[id])
+        );
+        if (nextIdx !== -1) {
+          e.preventDefault();
+          const nextEl = inputRefs.current[blocks[nextIdx]!.id];
+          if (nextEl) {
+            nextEl.focus();
+            nextEl.setSelectionRange(0, 0);
+          }
+        }
+        return;
       }
     }
   };
 
   let numberedCounter = 0;
+  const coverGradient = resolvePageCoverGradient(coverUrl);
 
   return (
     <div className="mx-auto w-[90%] max-w-5xl space-y-6 pb-20">
+      {/* Notion-style Cover Image / Gradient Banner */}
+      {coverUrl && (
+        <div className="group/cover relative h-40 w-full overflow-hidden rounded-2xl border border-border-subtle">
+          {coverGradient ? (
+            <div className="h-full w-full" style={{ background: coverGradient }} />
+          ) : (
+            // eslint-disable-next-line @next/next/no-img-element
+            <img
+              src={coverUrl}
+              alt="Page cover"
+              referrerPolicy="no-referrer"
+              className="h-full w-full object-cover"
+            />
+          )}
+          <div className="absolute bottom-2.5 right-2.5 flex items-center gap-1.5 opacity-0 transition-opacity group-hover/cover:opacity-100 focus-within:opacity-100">
+            <button
+              type="button"
+              onClick={() => {
+                setCoverPickerOpen((v) => !v);
+                setIconPickerOpen(false);
+              }}
+              className="rounded-lg border border-white/20 bg-black/60 px-2.5 py-1 text-[11px] font-medium text-white hover:bg-black/80 cursor-pointer"
+            >
+              Change cover
+            </button>
+            <button
+              type="button"
+              aria-label="Remove cover"
+              onClick={() => void persistAppearance({ coverUrl: null })}
+              className="rounded-lg border border-white/20 bg-black/60 p-1 text-white hover:bg-black/80 cursor-pointer"
+            >
+              <X className="h-3.5 w-3.5" />
+            </button>
+          </div>
+        </div>
+      )}
+
       {/* Page Title & Save Status Bar */}
-      <div className="space-y-2 border-b border-border-subtle pb-4">
+      <div className="group/header space-y-2 border-b border-border-subtle pb-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2 font-mono tabular-nums text-[11px] text-fg-subtle">
             <span>Updated {page.updatedAt}</span>
@@ -955,12 +1284,182 @@ export function PageBlockEditor({
           </div>
         </div>
 
+        {/* Notion-style Icon + Add Icon / Add Cover Controls */}
+        <div ref={appearanceControlsRef} className="relative flex flex-wrap items-center gap-2 pt-1">
+          {icon && (
+            <button
+              type="button"
+              aria-label="Change page icon"
+              onClick={() => {
+                setIconPickerOpen((v) => !v);
+                setCoverPickerOpen(false);
+              }}
+              className="flex h-11 w-11 items-center justify-center rounded-xl border border-border-subtle bg-elevated text-2xl hover:border-border-strong cursor-pointer"
+            >
+              {icon}
+            </button>
+          )}
+          <div
+            className={`flex items-center gap-1.5 text-xs text-fg-muted transition-opacity ${
+              icon && coverUrl
+                ? "opacity-0 group-hover/header:opacity-100 focus-within:opacity-100"
+                : "opacity-80 hover:opacity-100"
+            }`}
+          >
+            <button
+              type="button"
+              onClick={() => {
+                setIconPickerOpen((v) => !v);
+                setCoverPickerOpen(false);
+              }}
+              className="inline-flex items-center gap-1 rounded-md px-2 py-1 hover:bg-elevated hover:text-fg-default cursor-pointer"
+            >
+              <Smile className="h-3.5 w-3.5" />
+              <span>{icon ? "Change icon" : "Add icon"}</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setCoverPickerOpen((v) => !v);
+                setIconPickerOpen(false);
+              }}
+              className="inline-flex items-center gap-1 rounded-md px-2 py-1 hover:bg-elevated hover:text-fg-default cursor-pointer"
+            >
+              <ImageIcon className="h-3.5 w-3.5" />
+              <span>{coverUrl ? "Change cover" : "Add cover"}</span>
+            </button>
+          </div>
+
+          {iconPickerOpen && (
+            <div className="absolute left-0 top-full z-50 mt-1.5 w-64 rounded-xl border border-border-strong bg-white/95 dark:bg-[#141417]/98 p-3 shadow-2xl ring-1 ring-black/5 dark:ring-white/10 space-y-2">
+              <div className="flex items-center justify-between text-[11px] font-medium text-fg-muted">
+                <span>Choose an icon</span>
+                {icon && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      void persistAppearance({ icon: null });
+                      setIconPickerOpen(false);
+                    }}
+                    className="text-fg-subtle hover:text-status-error cursor-pointer"
+                  >
+                    Remove
+                  </button>
+                )}
+              </div>
+              <div className="grid grid-cols-7 gap-1">
+                {PAGE_ICON_PRESETS.map((emoji) => (
+                  <button
+                    key={emoji}
+                    type="button"
+                    onClick={() => {
+                      void persistAppearance({ icon: emoji });
+                      setIconPickerOpen(false);
+                    }}
+                    className="flex h-8 w-8 items-center justify-center rounded-lg text-lg hover:bg-elevated cursor-pointer"
+                  >
+                    {emoji}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {coverPickerOpen && (
+            <div className="absolute left-0 top-full z-50 mt-1.5 w-80 rounded-xl border border-border-strong bg-white/95 dark:bg-[#141417]/98 p-3 shadow-2xl ring-1 ring-black/5 dark:ring-white/10 space-y-3">
+              <div className="flex items-center justify-between text-[11px] font-medium text-fg-muted">
+                <span>Background cover</span>
+                {coverUrl && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      void persistAppearance({ coverUrl: null });
+                      setCoverPickerOpen(false);
+                    }}
+                    className="text-fg-subtle hover:text-status-error cursor-pointer"
+                  >
+                    Remove
+                  </button>
+                )}
+              </div>
+              <div className="grid grid-cols-3 gap-1.5">
+                {PAGE_COVER_PRESETS.map((preset) => (
+                  <button
+                    key={preset.id}
+                    type="button"
+                    title={preset.label}
+                    onClick={() => {
+                      setCoverError(null);
+                      void persistAppearance({ coverUrl: preset.id });
+                      setCoverPickerOpen(false);
+                    }}
+                    className={`h-10 rounded-lg border transition-transform hover:scale-[1.02] cursor-pointer ${
+                      coverUrl === preset.id ? "border-brand-primary ring-2 ring-brand-primary/40" : "border-border-subtle"
+                    }`}
+                    style={{ background: preset.gradient }}
+                  />
+                ))}
+              </div>
+              <div className="flex gap-1.5">
+                <input
+                  type="url"
+                  value={customCoverInput}
+                  onChange={(e) => setCustomCoverInput(e.target.value)}
+                  placeholder="https://... image URL"
+                  aria-label="Custom cover image URL"
+                  className="flex-1 rounded-lg border border-border-subtle bg-elevated px-2.5 py-1.5 text-xs text-fg-default"
+                />
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="secondary"
+                  onClick={() => {
+                    const trimmed = customCoverInput.trim();
+                    if (!trimmed || !isValidPageCoverUrl(trimmed)) {
+                      setCoverError("Enter a valid https:// image URL.");
+                      return;
+                    }
+                    setCoverError(null);
+                    void persistAppearance({ coverUrl: trimmed });
+                    setCustomCoverInput("");
+                    setCoverPickerOpen(false);
+                  }}
+                >
+                  Apply
+                </Button>
+              </div>
+              {coverError && (
+                <p role="alert" className="text-[11px] text-status-error">
+                  {coverError}
+                </p>
+              )}
+            </div>
+          )}
+        </div>
+
         <input
+          ref={titleInputRef}
           type="text"
           value={title}
           onChange={(e) => setTitle(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === "Enter" || e.key === "ArrowDown") {
+              const firstIdx = findAdjacentEditableBlockIndex(
+                blocks,
+                -1,
+                1,
+                (id) => Boolean(inputRefs.current[id])
+              );
+              const firstEl = firstIdx !== -1 ? inputRefs.current[blocks[firstIdx]!.id] : null;
+              if (firstEl) {
+                e.preventDefault();
+                const col = e.key === "ArrowDown" ? (e.currentTarget.selectionStart ?? 0) : 0;
+                placeCursorAtEdgeLine(firstEl, "first", col);
+              }
+            }
+          }}
           maxLength={160}
-          placeholder="Untitled page"
+          placeholder="Untitled"
           aria-label="Page title"
           className="w-full bg-transparent text-3xl font-bold tracking-tight text-fg-default placeholder:text-fg-subtle/50 focus:outline-none"
         />
@@ -1076,10 +1575,16 @@ export function PageBlockEditor({
                     onChange={(v) => handleTextChange(block, v)}
                     onKeyDown={(e) => handleTextKeyDown(e, block, index)}
                     onPaste={handlePasteCheck}
+                    onFocus={() => setFocusedBlockId(block.id)}
+                    onBlur={() =>
+                      setFocusedBlockId((prev) => (prev === block.id ? null : prev))
+                    }
                     placeholder={
-                      index === 0
-                        ? "Write something, or press '/' for commands and widgets…"
-                        : "Type '/' for commands…"
+                      focusedBlockId === block.id
+                        ? "Type '/' for commands…"
+                        : blocks.length === 1 && index === 0
+                          ? "Write something, or press '/' for commands and widgets…"
+                          : ""
                     }
                     ariaLabel="Paragraph block"
                     className="py-1 text-sm leading-relaxed text-fg-default placeholder:text-fg-subtle/50"
@@ -1348,12 +1853,62 @@ export function PageBlockEditor({
                       </button>
                     </div>
                     <AutoResizeTextarea
+                      textareaRef={(el) => {
+                        inputRefs.current[block.id] = el;
+                      }}
                       value={block.code}
                       onChange={(v) =>
                         updateBlock(block.id, (b) =>
                           b.type === "code" ? { ...b, code: v } : b
                         )
                       }
+                      onKeyDown={(e) => {
+                        if (e.key === "Tab") {
+                          e.preventDefault();
+                          const el = e.currentTarget;
+                          const start = el.selectionStart;
+                          const end = el.selectionEnd;
+                          const nextCode =
+                            block.code.slice(0, start) + "  " + block.code.slice(end);
+                          updateBlock(block.id, (b) =>
+                            b.type === "code" ? { ...b, code: nextCode } : b
+                          );
+                          requestAnimationFrame(() => {
+                            el.setSelectionRange(start + 2, start + 2);
+                          });
+                          return;
+                        }
+                        if (e.key === "ArrowUp" && isCursorOnEdgeLine(e.currentTarget, "first")) {
+                          e.preventDefault();
+                          const prevIdx = findAdjacentEditableBlockIndex(
+                            blocks,
+                            index,
+                            -1,
+                            (id) => Boolean(inputRefs.current[id])
+                          );
+                          if (prevIdx !== -1) {
+                            const prevEl = inputRefs.current[blocks[prevIdx]!.id];
+                            if (prevEl) placeCursorAtEdgeLine(prevEl, "last", 0);
+                          } else {
+                            titleInputRef.current?.focus();
+                          }
+                        } else if (
+                          e.key === "ArrowDown" &&
+                          isCursorOnEdgeLine(e.currentTarget, "last")
+                        ) {
+                          const nextIdx = findAdjacentEditableBlockIndex(
+                            blocks,
+                            index,
+                            1,
+                            (id) => Boolean(inputRefs.current[id])
+                          );
+                          if (nextIdx !== -1) {
+                            e.preventDefault();
+                            const nextEl = inputRefs.current[blocks[nextIdx]!.id];
+                            if (nextEl) placeCursorAtEdgeLine(nextEl, "first", 0);
+                          }
+                        }
+                      }}
                       onPaste={handlePasteCheck}
                       placeholder="// Write code…"
                       ariaLabel="Code block"
@@ -1583,15 +2138,40 @@ export function PageBlockEditor({
 
                 {/* Slash Command Popover (zero-delay hover states per AGENTS.md) */}
                 {slashTargetId === block.id && (
-                  <div className="absolute left-0 top-full z-40 mt-1 w-80 rounded-xl border border-border-strong bg-surface p-1.5 shadow-xl">
-                    <div className="mb-1 flex items-center justify-between border-b border-border-subtle px-2 py-1">
+                  <div
+                    ref={slashMenuRef}
+                    className="absolute left-0 top-full z-50 mt-1.5 w-80 rounded-xl border border-border-strong bg-white/95 dark:bg-[#141417]/98 p-2 shadow-2xl ring-1 ring-black/5 dark:ring-white/10"
+                  >
+                    <div className="mb-1.5 flex items-center justify-between gap-2 border-b border-border-subtle px-2 pb-2 pt-1">
                       <input
                         type="text"
                         value={slashQuery}
-                        onChange={(e) => setSlashQuery(e.target.value)}
+                        onChange={(e) => {
+                          setSlashQuery(e.target.value);
+                          setSlashIndex(0);
+                        }}
+                        onKeyDown={(e) => {
+                          if (filteredSlashCommands.length === 0) return;
+                          if (e.key === "ArrowDown") {
+                            e.preventDefault();
+                            setSlashIndex((i) => (i + 1) % filteredSlashCommands.length);
+                          } else if (e.key === "ArrowUp") {
+                            e.preventDefault();
+                            setSlashIndex(
+                              (i) =>
+                                (i - 1 + filteredSlashCommands.length) %
+                                filteredSlashCommands.length
+                            );
+                          } else if (e.key === "Enter") {
+                            e.preventDefault();
+                            const chosen =
+                              filteredSlashCommands[slashIndex] ?? filteredSlashCommands[0];
+                            if (chosen) handleApplySlashCommand(chosen);
+                          }
+                        }}
                         placeholder="Filter blocks & widgets…"
                         aria-label="Filter blocks and widgets"
-                        className="w-full bg-transparent text-xs text-fg-default placeholder:text-fg-subtle focus:outline-none"
+                        className="w-full bg-transparent text-xs font-medium text-fg-default placeholder:text-fg-subtle focus:outline-none"
                       />
                       <button
                         type="button"
@@ -1599,7 +2179,7 @@ export function PageBlockEditor({
                           setSlashTargetId(null);
                           setSlashQuery("");
                         }}
-                        className="text-[11px] text-fg-subtle hover:text-fg-default cursor-pointer"
+                        className="shrink-0 rounded border border-border-subtle bg-elevated px-1.5 py-0.5 font-mono text-[10px] text-fg-muted hover:text-fg-default cursor-pointer"
                       >
                         Esc
                       </button>
@@ -1607,7 +2187,7 @@ export function PageBlockEditor({
                     <div
                       role="listbox"
                       aria-label="Insert block"
-                      className="max-h-72 overflow-y-auto [contain:content] space-y-0.5"
+                      className="max-h-72 overflow-y-auto [contain:content] space-y-0.5 pr-0.5"
                     >
                       {filteredSlashCommands.length === 0 ? (
                         <p className="px-2 py-3 text-center text-xs text-fg-subtle">
@@ -1621,13 +2201,18 @@ export function PageBlockEditor({
                             <button
                               key={item.id}
                               type="button"
+                              role="option"
+                              aria-selected={active}
+                              data-slash-active={active ? "true" : undefined}
                               onClick={() => handleApplySlashCommand(item)}
                               onMouseEnter={() => setSlashIndex(idx)}
                               className={`flex w-full items-center gap-2.5 rounded-lg px-2 py-1.5 text-left cursor-pointer ${
-                                active ? "bg-elevated text-fg-default" : "text-fg-muted"
+                                active
+                                  ? "bg-zinc-100 dark:bg-white/10 text-fg-default"
+                                  : "text-fg-muted"
                               }`}
                             >
-                              <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md border border-border-subtle bg-surface">
+                              <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md border border-border-subtle bg-zinc-50 dark:bg-white/5 text-fg-default">
                                 <Icon strokeWidth={1.5} className="h-3.5 w-3.5" />
                               </div>
                               <div className="min-w-0 flex-1">
@@ -1635,7 +2220,7 @@ export function PageBlockEditor({
                                   <span className="truncate text-xs font-medium text-fg-default">
                                     {item.label}
                                   </span>
-                                  <span className="text-[10px] text-fg-subtle">
+                                  <span className="rounded bg-zinc-100 dark:bg-white/5 px-1.5 py-0.5 text-[10px] text-fg-subtle">
                                     {item.category}
                                   </span>
                                 </div>
@@ -1695,6 +2280,25 @@ export function PageBlockEditor({
           <span>Insert widget</span>
         </Button>
       </div>
+
+      {/* Clickable empty canvas area below blocks (Notion-style) */}
+      <div
+        onClick={() => {
+          const last = blocks[blocks.length - 1];
+          if (last && last.type === "paragraph" && last.text === "" && inputRefs.current[last.id]) {
+            inputRefs.current[last.id]?.focus();
+            return;
+          }
+          const next = createDefaultBlock("paragraph");
+          if (last) {
+            insertBlockAfter(last.id, next);
+          } else {
+            setBlocks([next]);
+            pendingFocusId.current = next.id;
+          }
+        }}
+        className="min-h-[120px] cursor-text"
+      />
     </div>
   );
 }

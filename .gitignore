@@ -35,3 +35,6 @@ supabase/.temp/
 # TypeScript
 *.tsbuildinfo
 next-env.d.ts
+
+# Graphify local knowledge graph cache & outputs
+graphify-out/

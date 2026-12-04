@@ -12,5 +12,18 @@ export const THEME_INIT_SCRIPT = `(function() {
     }
     var savedDensity = localStorage.getItem('kogsync-density');
     root.dataset.density = savedDensity === 'compact' ? 'compact' : 'comfortable';
+    var savedReduceMotion = localStorage.getItem('kogsync-reduce-motion');
+    var osReduceMotion =
+      typeof window !== 'undefined' &&
+      typeof window.matchMedia === 'function' &&
+      window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    root.dataset.reduceMotion =
+      savedReduceMotion === 'true'
+        ? 'true'
+        : savedReduceMotion === 'false'
+          ? 'false'
+          : osReduceMotion
+            ? 'true'
+            : 'false';
   } catch (e) {}
 })();`;

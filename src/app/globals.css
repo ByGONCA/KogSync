@@ -492,15 +492,49 @@ html[data-density="compact"] .divide-y > * {
   animation: kogsync-indeterminate-slide 1.75s cubic-bezier(0.16, 1, 0.3, 1) infinite;
 }
 
+@keyframes kogsync-fade-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+.kogsync-fade-enter {
+  animation: kogsync-fade-in 160ms ease-out both;
+}
+
 html[data-reduce-motion="true"] .kogsync-drawer-enter,
 html[data-reduce-motion="true"] .kogsync-scrim-enter,
 html[data-reduce-motion="true"] .kogsync-tab-enter,
 html[data-reduce-motion="true"] .kogsync-aside-right-enter,
 html[data-reduce-motion="true"] .kogsync-popover-enter,
 html[data-reduce-motion="true"] .kogsync-bar-up-enter {
-  animation: none !important;
-  transition: opacity 160ms ease;
+  animation: kogsync-fade-in 160ms ease-out both !important;
   transform: none !important;
+}
+
+html[data-reduce-motion="true"] .kogsync-text-shimmer {
+  animation: none;
+  background: none;
+  color: var(--text-muted);
+}
+
+html[data-reduce-motion="true"] .kogsync-skeleton-shimmer::after,
+html[data-reduce-motion="true"] .kogsync-indeterminate-bar {
+  animation: none;
+}
+
+html[data-reduce-motion="true"] .kogsync-chart-kpi,
+html[data-reduce-motion="true"] .kogsync-chart-wipe-x,
+html[data-reduce-motion="true"] .kogsync-chart-grow-y,
+html[data-reduce-motion="true"] .kogsync-chart-unfold,
+html[data-reduce-motion="true"] .kogsync-chart-bloom,
+html[data-reduce-motion="true"] .kogsync-chart-cascade {
+  transition: opacity 150ms ease;
+  transform: none !important;
+  clip-path: none !important;
 }
 
 html[data-reduce-motion="true"] .kogsync-smooth-scroll {
@@ -508,44 +542,43 @@ html[data-reduce-motion="true"] .kogsync-smooth-scroll {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .animate-kogsync-enter,
-  .animate-kogsync-folder-open {
+  html:not([data-reduce-motion="false"]) .animate-kogsync-enter,
+  html:not([data-reduce-motion="false"]) .animate-kogsync-folder-open {
     animation: none !important;
   }
 
-  .kogsync-text-shimmer {
+  html:not([data-reduce-motion="false"]) .kogsync-text-shimmer {
     animation: none;
     background: none;
     color: var(--text-muted);
   }
 
-  .kogsync-skeleton-shimmer::after,
-  .kogsync-indeterminate-bar {
+  html:not([data-reduce-motion="false"]) .kogsync-skeleton-shimmer::after,
+  html:not([data-reduce-motion="false"]) .kogsync-indeterminate-bar {
     animation: none;
   }
 
-  .kogsync-smooth-scroll {
+  html:not([data-reduce-motion="false"]) .kogsync-smooth-scroll {
     scroll-behavior: auto;
   }
 
-  .kogsync-drawer-enter,
-  .kogsync-scrim-enter,
-  .kogsync-tab-enter,
-  .kogsync-aside-right-enter,
-  .kogsync-popover-enter,
-  .kogsync-bar-up-enter {
-    animation: none !important;
-    transition: opacity 150ms ease;
+  html:not([data-reduce-motion="false"]) .kogsync-drawer-enter,
+  html:not([data-reduce-motion="false"]) .kogsync-scrim-enter,
+  html:not([data-reduce-motion="false"]) .kogsync-tab-enter,
+  html:not([data-reduce-motion="false"]) .kogsync-aside-right-enter,
+  html:not([data-reduce-motion="false"]) .kogsync-popover-enter,
+  html:not([data-reduce-motion="false"]) .kogsync-bar-up-enter {
+    animation: kogsync-fade-in 150ms ease-out both !important;
     transform: none !important;
     filter: none !important;
   }
 
-  .kogsync-chart-kpi,
-  .kogsync-chart-wipe-x,
-  .kogsync-chart-grow-y,
-  .kogsync-chart-unfold,
-  .kogsync-chart-bloom,
-  .kogsync-chart-cascade {
+  html:not([data-reduce-motion="false"]) .kogsync-chart-kpi,
+  html:not([data-reduce-motion="false"]) .kogsync-chart-wipe-x,
+  html:not([data-reduce-motion="false"]) .kogsync-chart-grow-y,
+  html:not([data-reduce-motion="false"]) .kogsync-chart-unfold,
+  html:not([data-reduce-motion="false"]) .kogsync-chart-bloom,
+  html:not([data-reduce-motion="false"]) .kogsync-chart-cascade {
     transition: opacity 150ms ease;
     transform: none !important;
     clip-path: none !important;

@@ -60,6 +60,8 @@ interface KnowledgeBrowserViewProps {
   onUpdatePageMeta?: (
     pageId: string,
     patch: {
+      icon?: string | null;
+      coverUrl?: string | null;
       visibility?: "workspace" | "owner_only";
       verifiedAt?: string | null;
       verifiedUntil?: string | null;

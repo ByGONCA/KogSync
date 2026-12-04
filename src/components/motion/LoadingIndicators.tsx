@@ -74,18 +74,19 @@ export function FastSpinner({ className }: FastSpinnerProps) {
 
   useGSAP(
     () => {
-      if (!ref.current || reduceMotion) return;
-      const mm = gsap.matchMedia();
-      mm.add("(prefers-reduced-motion: no-preference)", () => {
-        gsap.to(ref.current, {
-          rotation: 360,
-          duration: 0.6,
-          ease: "none",
-          repeat: -1,
-        });
+      if (!ref.current) return;
+      if (reduceMotion) {
+        gsap.set(ref.current, { clearProps: "rotation,transform" });
+        return;
+      }
+      gsap.to(ref.current, {
+        rotation: 360,
+        duration: 0.6,
+        ease: "none",
+        repeat: -1,
       });
     },
-    { scope: ref, dependencies: [reduceMotion] }
+    { dependencies: [reduceMotion] }
   );
 
   return (
@@ -94,7 +95,7 @@ export function FastSpinner({ className }: FastSpinnerProps) {
       aria-hidden="true"
       className={cn(
         "inline-block h-3.5 w-3.5 shrink-0 rounded-full border-[1.75px] border-border-strong border-t-fg-default",
-        reduceMotion && "animate-[spin_900ms_linear_infinite]",
+        reduceMotion && "animate-spin",
         className
       )}
     />
@@ -114,7 +115,7 @@ export function TextShimmer({ children, className }: TextShimmerProps) {
   return (
     <span
       className={cn(
-        reduceMotion ? "text-fg-muted" : "kogsync-text-shimmer inline-block",
+        reduceMotion ? "animate-pulse text-fg-muted" : "kogsync-text-shimmer inline-block",
         className
       )}
     >
@@ -129,7 +130,7 @@ interface ShimmerSkeletonProps extends React.HTMLAttributes<HTMLDivElement> {
 
 /**
  * GSAP-powered left-to-right light-sweep skeleton when Reduce Motion is off;
- * lightweight CSS pulse when Reduce Motion is on.
+ * lightweight Tailwind pulse when Reduce Motion is on.
  */
 export function ShimmerSkeleton({ className, ...props }: ShimmerSkeletonProps) {
   const sweepRef = useRef<HTMLSpanElement>(null);
@@ -138,21 +139,18 @@ export function ShimmerSkeleton({ className, ...props }: ShimmerSkeletonProps) {
   useGSAP(
     () => {
       if (!sweepRef.current || reduceMotion) return;
-      const mm = gsap.matchMedia();
-      mm.add("(prefers-reduced-motion: no-preference)", () => {
-        gsap.fromTo(
-          sweepRef.current,
-          { xPercent: -100 },
-          {
-            xPercent: 100,
-            duration: 1.45,
-            ease: "power1.inOut",
-            repeat: -1,
-          }
-        );
-      });
+      gsap.fromTo(
+        sweepRef.current,
+        { xPercent: -100 },
+        {
+          xPercent: 100,
+          duration: 1.4,
+          ease: "power1.inOut",
+          repeat: -1,
+        }
+      );
     },
-    { scope: sweepRef, dependencies: [reduceMotion] }
+    { dependencies: [reduceMotion] }
   );
 
   return (
@@ -168,7 +166,7 @@ export function ShimmerSkeleton({ className, ...props }: ShimmerSkeletonProps) {
       {!reduceMotion && (
         <span
           ref={sweepRef}
-          className="pointer-events-none absolute inset-0 bg-gradient-to-r from-transparent via-white/65 dark:via-white/15 to-transparent"
+          className="pointer-events-none absolute inset-0 bg-gradient-to-r from-transparent via-slate-900/[0.08] dark:via-white/[0.16] to-transparent"
         />
       )}
     </div>
@@ -181,7 +179,7 @@ interface IndeterminateBarProps {
 
 /**
  * GSAP-powered smooth sliding indeterminate progress bar when Reduce Motion is off;
- * static subtle bar when Reduce Motion is on.
+ * lightweight Tailwind pulse bar when Reduce Motion is on.
  */
 export function IndeterminateBar({ className }: IndeterminateBarProps) {
   const barRef = useRef<HTMLDivElement>(null);
@@ -189,22 +187,23 @@ export function IndeterminateBar({ className }: IndeterminateBarProps) {
 
   useGSAP(
     () => {
-      if (!barRef.current || reduceMotion) return;
-      const mm = gsap.matchMedia();
-      mm.add("(prefers-reduced-motion: no-preference)", () => {
-        gsap.fromTo(
-          barRef.current,
-          { xPercent: -110 },
-          {
-            xPercent: 320,
-            duration: 1.6,
-            ease: "power2.inOut",
-            repeat: -1,
-          }
-        );
-      });
+      if (!barRef.current) return;
+      if (reduceMotion) {
+        gsap.set(barRef.current, { clearProps: "xPercent,transform" });
+        return;
+      }
+      gsap.fromTo(
+        barRef.current,
+        { xPercent: -110 },
+        {
+          xPercent: 320,
+          duration: 1.6,
+          ease: "power2.inOut",
+          repeat: -1,
+        }
+      );
     },
-    { scope: barRef, dependencies: [reduceMotion] }
+    { dependencies: [reduceMotion] }
   );
 
   return (
@@ -216,7 +215,7 @@ export function IndeterminateBar({ className }: IndeterminateBarProps) {
         ref={barRef}
         className={cn(
           "absolute inset-y-0 rounded-full bg-fg-default",
-          reduceMotion ? "inset-x-0 opacity-40" : "w-1/3"
+          reduceMotion ? "animate-pulse inset-x-0 opacity-45" : "w-1/3"
         )}
       />
     </div>

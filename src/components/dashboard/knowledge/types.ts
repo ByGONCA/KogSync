@@ -15,6 +15,8 @@ export interface KnowledgePage {
   starred: boolean;
   excerpt: string;
   content?: string;
+  icon?: string | null;
+  coverUrl?: string | null;
   visibility?: "workspace" | "owner_only";
   aiIndexable?: boolean;
   verifiedAt?: string | null;

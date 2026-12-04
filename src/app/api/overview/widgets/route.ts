@@ -25,13 +25,14 @@ const WidgetTypeSchema = z.enum([
   "scatter",
   "treemap",
   "table",
+  "revenue_calendar",
 ]);
 
 const CreateWidgetSchema = z.object({
   title: z.string().trim().min(1).max(80),
   subtitle: z.string().trim().max(140).nullable().optional(),
   widget_type: WidgetTypeSchema,
-  data_source: z.enum(["live_workspace", "custom"]).default("custom"),
+  data_source: z.enum(["live_workspace", "finance_live", "custom"]).default("custom"),
   span: z.number().int().min(1).max(4).default(2),
   config: z
     .record(z.string().max(64), z.unknown())

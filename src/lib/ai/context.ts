@@ -1,6 +1,9 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database } from "@/types/database";
 import { logger } from "@/lib/logger";
+import { computeFinanceAnalytics } from "@/lib/finance/analytics";
+import { canAccessTarget, getWorkspaceAccessContext } from "@/lib/rbac";
+import { FINANCE_PROVIDER_IDS } from "@/lib/rbac-shared";
 import type { AiChatMessage } from "./types";
 
 export type AiAgentId = "core" | "researcher" | "summarizer" | "architect";
@@ -40,6 +43,7 @@ const MAX_TASKS_CONTEXT_CHARS = 6_000;
 const MAX_WHITEBOARDS_CONTEXT_CHARS = 3_000;
 const MAX_CALENDAR_CONTEXT_CHARS = 4_000;
 const MAX_DRAFTS_CONTEXT_CHARS = 4_000;
+const MAX_FINANCE_CONTEXT_CHARS = 6_000;
 const MAX_PAGE_SNIPPET_CHARS = 2_400;
 const MAX_ATTACHED_FILES_CHARS = 10_000;
 const MAX_HISTORY_MESSAGES = 16;
@@ -50,6 +54,7 @@ const UUID_REGEX = /^[0-9a-f-]{36}$/i;
 export interface ResolvedGroundingScopes {
   includeNotes: boolean;
   includeAnalytics: boolean;
+  includeFinance: boolean;
   includeIntegrations: boolean;
   includeTasks: boolean;
   includeWhiteboards: boolean;
@@ -94,6 +99,10 @@ export function resolveGroundingScopes(
       selectedContextIds.includes("zone:notes"),
     includeAnalytics:
       useEverything || selectedContextIds.includes("zone:analytics"),
+    includeFinance:
+      useEverything ||
+      selectedContextIds.includes("zone:finance") ||
+      selectedContextIds.includes("zone:invoices"),
     includeIntegrations:
       useEverything ||
       selectedIntegrationProviders.length > 0 ||
@@ -156,6 +165,7 @@ export async function buildWorkspaceGroundingContext(
   const {
     includeNotes,
     includeAnalytics,
+    includeFinance,
     includeIntegrations,
     includeTasks,
     includeWhiteboards,
@@ -279,7 +289,7 @@ export async function buildWorkspaceGroundingContext(
           .order("start_at", { ascending: true })
           .limit(15);
 
-  const connectedRes = !includeIntegrations
+  const connectedRes = !includeIntegrations && !includeFinance
     ? { data: [] as Array<{ provider_id: string }>, error: null }
     : await Promise.resolve(
         supabase
@@ -295,10 +305,22 @@ export async function buildWorkspaceGroundingContext(
         .filter((p): p is string => typeof p === "string")
     : [];
 
-  const targetIntegrationProviders =
+  const access = await getWorkspaceAccessContext().catch(() => null);
+  const accessValid = Boolean(access && access.workspace && !access.error);
+  const financeModuleAllowed =
+    accessValid && access !== null && canAccessTarget(access, "module", "invoices");
+
+  const rawTargetIntegrationProviders =
     !params.useEverything && selectedIntegrationProviders.length > 0
       ? selectedIntegrationProviders.filter((id) => connectedProviderIds.includes(id))
       : connectedProviderIds;
+
+  const targetIntegrationProviders = rawTargetIntegrationProviders.filter((pid) => {
+    const isFin = (FINANCE_PROVIDER_IDS as readonly string[]).includes(pid);
+    if (isFin && !financeModuleAllowed) return false;
+    if (!accessValid || access === null) return false;
+    return canAccessTarget(access, "integration", pid);
+  });
 
   const integrationItemsQuery =
     !includeIntegrations || targetIntegrationProviders.length === 0
@@ -314,16 +336,20 @@ export async function buildWorkspaceGroundingContext(
           }>,
           error: null,
         })
-      : supabase
-          .from("workspace_integration_items")
-          .select(
-            "provider_id, resource_type, title, excerpt, source_url, author_or_sender, occurred_at"
-          )
-          .eq("workspace_id", workspaceId)
-          .eq("ai_indexable", true)
-          .in("provider_id", targetIntegrationProviders)
-          .order("occurred_at", { ascending: false, nullsFirst: false })
-          .limit(16);
+      : (() => {
+          let q = supabase
+            .from("workspace_integration_items")
+            .select(
+              "provider_id, resource_type, title, excerpt, source_url, author_or_sender, occurred_at"
+            )
+            .eq("workspace_id", workspaceId)
+            .eq("ai_indexable", true)
+            .in("provider_id", targetIntegrationProviders);
+          if (access && !access.isOwner) {
+            q = q.eq("visibility", "workspace");
+          }
+          return q.order("occurred_at", { ascending: false, nullsFirst: false }).limit(16);
+        })();
 
   const emailDraftsQuery = !scopes.includeEmails
     ? Promise.resolve({
@@ -613,6 +639,115 @@ export async function buildWorkspaceGroundingContext(
     }
   }
 
+  let addedFinanceContext = false;
+  if (includeFinance && financeModuleAllowed) {
+    try {
+      const connectedFinSet = new Set(
+        connectedProviderIds.filter((pid) =>
+          (FINANCE_PROVIDER_IDS as readonly string[]).includes(pid)
+        )
+      );
+      const allowedFinProviders = (
+        access && access.workspace && !access.error
+          ? FINANCE_PROVIDER_IDS.filter((pid) => canAccessTarget(access, "integration", pid))
+          : [...FINANCE_PROVIDER_IDS]
+      ).filter((pid) => connectedFinSet.has(pid));
+
+      if (allowedFinProviders.length > 0) {
+        let finItemsQuery = supabase
+          .from("workspace_integration_items")
+          .select(
+            "id, provider_id, external_id, resource_type, title, excerpt, source_url, author_or_sender, occurred_at, metadata"
+          )
+          .eq("workspace_id", workspaceId)
+          .eq("ai_indexable", true)
+          .in("provider_id", allowedFinProviders);
+        if (access && !access.isOwner) {
+          finItemsQuery = finItemsQuery.eq("visibility", "workspace");
+        }
+        const [finItemsRes, finSettingsRes, finReconRes] = await Promise.all([
+          finItemsQuery.order("occurred_at", { ascending: false, nullsFirst: false }).limit(100),
+          supabase
+            .from("workspace_finance_settings")
+            .select("primary_currency")
+            .eq("workspace_id", workspaceId)
+            .limit(1),
+          supabase
+            .from("workspace_finance_reconciliations")
+            .select("primary_item_id, linked_item_id, match_reason, confidence, status")
+            .eq("workspace_id", workspaceId)
+            .limit(100),
+        ]);
+
+        const finProviderSet = new Set<string>(allowedFinProviders);
+        const finItems = (finItemsRes.data ?? []).filter((item) => {
+          if (!finProviderSet.has(item.provider_id)) return false;
+          if (!access || !access.workspace || access.error) return true;
+          if (item.resource_type === "invoice") return canAccessTarget(access, "finance_tab", "invoices");
+          if (item.resource_type === "transaction") return canAccessTarget(access, "finance_tab", "transactions");
+          if (item.resource_type === "order") return canAccessTarget(access, "finance_tab", "orders");
+          return canAccessTarget(access, "finance_tab", "all");
+        });
+        if (finItems.length > 0) {
+            const primaryCur = finSettingsRes.data?.[0]?.primary_currency ?? "USD";
+            const analytics = computeFinanceAnalytics({
+              items: finItems,
+              existingLinks: finReconRes.data ?? [],
+              primaryCurrency: primaryCur,
+              fxRatesToPrimary: { [primaryCur]: 1 },
+              fxEnabled: false,
+            });
+
+            const lines: string[] = [
+              `Reconciled Counts: ${analytics.counts.invoices} invoices, ${analytics.counts.transactions} transactions, ${analytics.counts.orders} orders (${analytics.counts.reconciledDuplicates} cross-provider duplicates excluded)`,
+            ];
+            for (const p of analytics.pnlByCurrency) {
+              lines.push(
+                `P&L (${p.currency}): Gross Inflow ${p.grossInflow.toFixed(2)}, Outflow ${p.totalOutflow.toFixed(2)}, Net ${p.netCashflow.toFixed(2)} (${p.profitMarginPct}% margin)`
+              );
+            }
+            for (const t of analytics.totalsByCurrency) {
+              lines.push(
+                `Totals (${t.currency}): Invoiced ${t.invoicedTotal.toFixed(2)}, Open Balance ${t.openBalance.toFixed(2)}, Settled ${t.settledVolume.toFixed(2)}, Orders ${t.orderVolume.toFixed(2)}`
+              );
+            }
+            if (analytics.mrrArr.activeSubscriptions > 0) {
+              lines.push(
+                `Subscriptions: MRR ${analytics.mrrArr.mrr.toFixed(2)} ${analytics.mrrArr.currency}, ARR ${analytics.mrrArr.arr.toFixed(2)} ${analytics.mrrArr.currency} (${analytics.mrrArr.activeSubscriptions} active)`
+              );
+            }
+            lines.push(
+              `Forecast (${analytics.forecast.currency}): 30d=${analytics.forecast.days30.toFixed(2)}, 60d=${analytics.forecast.days60.toFixed(2)}, 90d=${analytics.forecast.days90.toFixed(2)}`
+            );
+            if (analytics.overdueInvoices.length > 0) {
+              lines.push(
+                `Overdue Invoices (${analytics.overdueInvoices.length}): ${analytics.overdueInvoices
+                  .slice(0, 5)
+                  .map((o) => `${o.title} (${o.balanceDue.toFixed(2)} ${o.currency}, ${o.daysOverdue}d overdue)`)
+                  .join("; ")}`
+              );
+            }
+            for (const item of finItems.slice(0, 10)) {
+              lines.push(
+                `- [${item.provider_id} | ${item.resource_type}] ${item.title}: ${(item.excerpt || "").slice(0, 200)}`
+              );
+            }
+
+            const finBlock = sanitizeContextBlock(lines.join("\n")).slice(
+              0,
+              MAX_FINANCE_CONTEXT_CHARS
+            );
+            contextSections.push(`Workspace Finance & Invoices Summary:\n${finBlock}`);
+            addedFinanceContext = true;
+          }
+        }
+    } catch (err) {
+      logger.warn("Skipped finance AI context due to error", {
+        error: err instanceof Error ? err.message : String(err),
+      });
+    }
+  }
+
   if (params.attachedFiles.length > 0) {
     const fileChunks: string[] = [];
     let fileChars = 0;
@@ -680,6 +815,9 @@ export async function buildWorkspaceGroundingContext(
   }
   if (integrationItems.length > 0) {
     sources.push({ label: "Connected Integrations", view: "integrations" });
+  }
+  if (addedFinanceContext) {
+    sources.push({ label: "Finance & Invoices", view: "invoices" });
   }
   if (sources.length === 0 && params.attachedFiles.length > 0) {
     sources.push({ label: "Attached Files", view: "ask" });

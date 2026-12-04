@@ -1,6 +1,6 @@
 "use client";
 
-import React, { createContext, useCallback, useContext, useState } from "react";
+import React, { createContext, useCallback, useContext, useEffect, useState } from "react";
 
 export type Theme = "dark" | "light";
 export type Density = "comfortable" | "compact";
@@ -41,14 +41,19 @@ function getInitialDensity(): Density {
   return "comfortable";
 }
 
-function getInitialReduceMotion(): boolean {
-  if (typeof document !== "undefined") {
-    if (document.documentElement.dataset.reduceMotion === "true") return true;
-    try {
-      return localStorage.getItem("kogsync-reduce-motion") === "true";
-    } catch {
-      return false;
-    }
+function readClientReduceMotion(): boolean {
+  if (typeof document === "undefined") return false;
+  if (document.documentElement.dataset.reduceMotion === "true") return true;
+  if (document.documentElement.dataset.reduceMotion === "false") return false;
+  try {
+    const saved = localStorage.getItem("kogsync-reduce-motion");
+    if (saved === "true") return true;
+    if (saved === "false") return false;
+  } catch {
+    // Ignore storage access errors
+  }
+  if (typeof window !== "undefined" && typeof window.matchMedia === "function") {
+    return window.matchMedia("(prefers-reduced-motion: reduce)").matches;
   }
   return false;
 }
@@ -75,7 +80,13 @@ function applyReduceMotionAttr(reduce: boolean) {
 export function ThemeProvider({ children }: { children: React.ReactNode }) {
   const [theme, setThemeState] = useState<Theme>(getInitialTheme);
   const [density, setDensityState] = useState<Density>(getInitialDensity);
-  const [reduceMotion, setReduceMotionState] = useState<boolean>(getInitialReduceMotion);
+  const [reduceMotion, setReduceMotionState] = useState<boolean>(false);
+
+  useEffect(() => {
+    const initial = readClientReduceMotion();
+    applyReduceMotionAttr(initial);
+    setReduceMotionState(initial);
+  }, []);
 
   const setTheme = (next: Theme) => {
     setThemeState(next);

@@ -2,9 +2,11 @@
 
 import React, { useState } from "react";
 import { ChartReveal } from "@/components/motion";
+import { RevenueCalendarWidget } from "@/components/dashboard/finance/RevenueCalendarWidget";
 import {
   WIDGET_ACCENT_HEX,
   WIDGET_ACCENT_PALETTE,
+  type FinanceSummaryWidgetData,
   type MetricSnapshot,
   type OverviewRange,
   type OverviewWidget,
@@ -19,6 +21,7 @@ interface WidgetChartRendererProps {
   snapshots: MetricSnapshot[];
   stats: WorkspaceOverviewStats;
   rangeOverride?: OverviewRange;
+  financeData?: FinanceSummaryWidgetData | null;
 }
 
 function getSeriesColor(
@@ -40,12 +43,132 @@ function resolveWidgetData(
   widget: OverviewWidget,
   snapshots: MetricSnapshot[],
   stats: WorkspaceOverviewStats,
-  rangeOverride?: OverviewRange
+  rangeOverride?: OverviewRange,
+  financeData?: FinanceSummaryWidgetData | null
 ) {
   const cfg = widget.config ?? {};
   const accent: WidgetAccent = cfg.accent ?? "emerald";
   const range: OverviewRange = rangeOverride ?? cfg.range ?? "30D";
   const unit = cfg.unit ?? "";
+
+  if (widget.data_source === "finance_live") {
+    const key = cfg.metricKey ?? "finance_volume_by_provider";
+    const fData = financeData ?? {
+      totalsByCurrency: [],
+      volumeByProvider: [],
+      counts: { invoices: 0, transactions: 0, orders: 0, total: 0 },
+    };
+
+    if (key === "finance_volume_by_provider") {
+      const labels =
+        fData.volumeByProvider.length > 0
+          ? fData.volumeByProvider.map((p) => p.providerId.toUpperCase())
+          : ["Stripe", "PayPal", "Square", "Shopify", "QuickBooks", "Xero"];
+      const values =
+        fData.volumeByProvider.length > 0
+          ? fData.volumeByProvider.map((p) => p.total)
+          : [0, 0, 0, 0, 0, 0];
+      return {
+        labels,
+        series: [{ name: "Volume", values, color: accent }],
+        unit: unit || (fData.totalsByCurrency[0]?.currency ? ` ${fData.totalsByCurrency[0].currency}` : ""),
+        target: cfg.target ?? 10000,
+        deltaLabel: `${fData.counts.total} synced items`,
+        accent,
+      };
+    }
+
+    if (key === "finance_open_balance") {
+      const primary = fData.totalsByCurrency[0];
+      const open = primary?.openBalance ?? 0;
+      const invoiced = primary?.invoicedTotal ?? 0;
+      return {
+        labels: ["Open Balance", "Invoiced Total"],
+        series: [{ name: primary?.currency ?? "USD", values: [open, invoiced], color: accent }],
+        unit: unit || (primary?.currency ? ` ${primary.currency}` : ""),
+        target: cfg.target ?? Math.max(invoiced, 1000),
+        deltaLabel: `${fData.counts.invoices} invoices`,
+        accent,
+      };
+    }
+
+    if (key === "finance_activity_counts") {
+      return {
+        labels: ["Invoices", "Transactions", "Orders"],
+        series: [
+          {
+            name: "Records",
+            values: [fData.counts.invoices, fData.counts.transactions, fData.counts.orders],
+            color: accent,
+          },
+        ],
+        unit,
+        target: cfg.target ?? 50,
+        deltaLabel: `${fData.counts.total} total records`,
+        accent,
+      };
+    }
+
+    if (key === "finance_pnl_cashflow") {
+      const pnlRows =
+        fData.pnlByCurrency && fData.pnlByCurrency.length > 0
+          ? fData.pnlByCurrency
+          : [{ currency: "USD", grossInflow: 0, totalOutflow: 0, netCashflow: 0, profitMarginPct: 0 }];
+      return {
+        labels: pnlRows.map((p) => p.currency),
+        series: [
+          { name: "Gross Inflow", values: pnlRows.map((p) => p.grossInflow), color: accent },
+          { name: "Outflow", values: pnlRows.map((p) => p.totalOutflow), color: "rose" as WidgetAccent },
+          { name: "Net Cashflow", values: pnlRows.map((p) => p.netCashflow), color: "teal" as WidgetAccent },
+        ],
+        unit,
+        target: cfg.target ?? 10000,
+        deltaLabel: `${pnlRows[0]?.profitMarginPct ?? 0}% margin`,
+        accent,
+      };
+    }
+
+    if (key === "finance_mrr_arr") {
+      const m = fData.mrrArr ?? { mrr: 0, arr: 0, activeSubscriptions: 0, currency: "USD" };
+      return {
+        labels: ["MRR", "ARR"],
+        series: [{ name: m.currency, values: [m.mrr, m.arr], color: accent }],
+        unit: unit || ` ${m.currency}`,
+        target: cfg.target ?? Math.max(m.arr, 1000),
+        deltaLabel: `${m.activeSubscriptions} active subs`,
+        accent,
+      };
+    }
+
+    if (key === "finance_cashflow_forecast") {
+      const fc = fData.forecast ?? { currency: "USD", days30: 0, days60: 0, days90: 0 };
+      return {
+        labels: ["30 Days", "60 Days", "90 Days"],
+        series: [{ name: `Projected (${fc.currency})`, values: [fc.days30, fc.days60, fc.days90], color: accent }],
+        unit: unit || ` ${fc.currency}`,
+        target: cfg.target ?? Math.max(fc.days90, 1000),
+        deltaLabel: "Open invoices + MRR",
+        accent,
+      };
+    }
+
+    // finance_currency_totals
+    const curRows =
+      fData.totalsByCurrency.length > 0
+        ? fData.totalsByCurrency
+        : [{ currency: "USD", invoicedTotal: 0, openBalance: 0, settledVolume: 0, orderVolume: 0, payoutVolume: 0 }];
+    return {
+      labels: curRows.map((c) => c.currency),
+      series: [
+        { name: "Invoiced", values: curRows.map((c) => c.invoicedTotal), color: accent },
+        { name: "Settled", values: curRows.map((c) => c.settledVolume), color: "teal" as WidgetAccent },
+      ],
+      unit,
+      target: cfg.target ?? 10000,
+      deltaLabel: `${curRows.length} currenc${curRows.length === 1 ? "y" : "ies"}`,
+      accent,
+    };
+  }
 
   if (widget.data_source === "live_workspace") {
     const key = cfg.metricKey ?? "sync_and_queries";
@@ -57,7 +180,7 @@ function resolveWidgetData(
         series: [{ name: "Members", values: [1, 1, 1, count, count, count], color: accent }],
         unit,
         target: cfg.target ?? 10,
-        deltaLabel: `${stats.owner_count} owner${stats.owner_count === 1 ? "" : "s"} · Live DB`,
+        deltaLabel: `${stats.owner_count} owner${stats.owner_count === 1 ? "" : "s"} · Live Workspace`,
         accent,
       };
     }
@@ -204,8 +327,9 @@ export function WidgetChartRenderer({
   snapshots,
   stats,
   rangeOverride,
+  financeData,
 }: WidgetChartRendererProps) {
-  const data = resolveWidgetData(widget, snapshots, stats, rangeOverride);
+  const data = resolveWidgetData(widget, snapshots, stats, rangeOverride, financeData);
   const primarySeries = data.series[0] ?? { name: "Value", values: [0] };
   const primaryColor = getSeriesColor(primarySeries, 0, data.accent, widget.config);
 
@@ -238,7 +362,7 @@ export function WidgetChartRenderer({
           <div className="text-2xl font-bold tracking-tight text-fg-default tabular-nums">
             {formatValue(displayVal, data.unit)}
           </div>
-          <div className="mt-1 truncate text-[11px] font-medium text-white/50">
+          <div className="mt-1 truncate text-[11px] font-medium text-fg-subtle">
             {displayLabel}
           </div>
         </div>
@@ -290,6 +414,15 @@ export function WidgetChartRenderer({
   }
 
   // 2. Area / Multi-Line Chart with Smooth Curves, Soft Gradient Fills & Subtle Gridlines
+  if (widget.widget_type === "revenue_calendar") {
+    return (
+      <RevenueCalendarWidget
+        dailyRevenue={financeData?.dailyRevenue ?? []}
+        currency={financeData?.totalsByCurrency?.[0]?.currency ?? "USD"}
+        compact={widget.span < 3}
+      />
+    );
+  }
   if (widget.widget_type === "area") {
     const chartW = 520;
     const chartH = 150;
@@ -304,7 +437,7 @@ export function WidgetChartRenderer({
 
     return (
       <div className="space-y-2.5">
-        <div className="flex flex-wrap items-center gap-4 text-[11px] text-white/55">
+        <div className="flex flex-wrap items-center gap-4 text-[11px] text-fg-subtle">
           {data.series.map((s, idx) => (
             <span key={s.name} className="inline-flex items-center gap-1.5">
               <span
@@ -427,7 +560,7 @@ export function WidgetChartRenderer({
                 left: `${Math.min(72, Math.max(24, tooltipLeftPct))}%`,
                 transform: "translateX(-50%)",
               }}
-              className="pointer-events-none absolute top-1 z-20 min-w-[196px] rounded-xl border border-white/15 bg-[#101115]/95 px-3 py-2 shadow-xl"
+              className="pointer-events-none absolute top-1 z-20 min-w-[196px] rounded-xl border border-border-strong bg-surface/95 px-3 py-2 shadow-xl"
             >
               <div className="mb-1 text-[11px] font-semibold text-fg-default">
                 {data.labels[activeIdx]}
@@ -498,7 +631,7 @@ export function WidgetChartRenderer({
           onMouseLeave={() => setHoveredIdx(null)}
         >
           {hoveredIdx !== null && data.labels[hoveredIdx] && (
-            <div className="pointer-events-none absolute right-0 top-0 z-20 rounded-xl border border-white/15 bg-[#101115]/95 px-2.5 py-1.5 shadow-lg">
+            <div className="pointer-events-none absolute right-0 top-0 z-20 rounded-xl border border-border-strong bg-surface/95 px-2.5 py-1.5 shadow-lg">
               <div className="text-[10px] font-semibold text-fg-default mb-0.5">
                 {data.labels[hoveredIdx]}
               </div>
@@ -723,7 +856,7 @@ export function WidgetChartRenderer({
     return (
       <div className="relative flex flex-col items-center gap-2" onMouseLeave={() => setHoveredIdx(null)}>
         {hoveredIdx !== null && data.labels[hoveredIdx] && (
-          <div className="pointer-events-none absolute right-0 top-0 z-20 rounded-xl border border-white/15 bg-[#101115]/95 px-2.5 py-1.5 shadow-lg">
+          <div className="pointer-events-none absolute right-0 top-0 z-20 rounded-xl border border-border-strong bg-surface/95 px-2.5 py-1.5 shadow-lg">
             <div className="text-[10px] font-semibold text-fg-default mb-0.5">
               {data.labels[hoveredIdx]}
             </div>
@@ -993,7 +1126,7 @@ export function WidgetChartRenderer({
           </text>
         </svg>
         </ChartReveal>
-        <div className="text-[11px] text-white/50">
+        <div className="text-[11px] text-fg-subtle">
           {gaugeHover
             ? `${Math.round(ratio * 100)}% of target · ${formatValue(remaining, data.unit)} remaining`
             : `Target: ${formatValue(target, data.unit)} · ${data.deltaLabel}`}
@@ -1019,7 +1152,7 @@ export function WidgetChartRenderer({
     return (
       <div className="relative space-y-2" onMouseLeave={() => setHoveredIdx(null)}>
         {hoveredIdx !== null && pts[hoveredIdx] && (
-          <div className="pointer-events-none absolute right-2 top-2 z-20 rounded-xl border border-white/15 bg-[#101115]/95 px-2.5 py-1.5 text-[10px] shadow-lg">
+          <div className="pointer-events-none absolute right-2 top-2 z-20 rounded-xl border border-border-strong bg-surface/95 px-2.5 py-1.5 text-[10px] shadow-lg">
             <div className="font-semibold text-fg-default">{pts[hoveredIdx].label}</div>
             <div className="font-mono text-fg-muted">
               X: {pts[hoveredIdx].x} · Y: {formatValue(pts[hoveredIdx].y, data.unit)}

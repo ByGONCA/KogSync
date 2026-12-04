@@ -214,9 +214,13 @@ export function WhiteboardsGalleryView({
         </div>
       ) : viewMode === "grid" ? (
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
-          {filtered.map((board) => (
-            <div
+          {filtered.map((board, idx) => (
+            <ScrollReveal
               key={board.id}
+              variant={(["up", "scale", "left"] as const)[idx % 3]}
+              delayMs={(idx % 4) * 35}
+            >
+            <div
               className="group relative flex flex-col overflow-hidden rounded-2xl border border-border-subtle bg-surface/80 shadow-xs transition-all hover:border-border-strong hover:shadow-md"
             >
               {/* Thumbnail */}
@@ -300,6 +304,7 @@ export function WhiteboardsGalleryView({
                 </span>
               </button>
             </div>
+            </ScrollReveal>
           ))}
         </div>
       ) : (

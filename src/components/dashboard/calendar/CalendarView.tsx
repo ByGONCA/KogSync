@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import Image from "next/image";
 import { useRouter, useSearchParams } from "next/navigation";
 import {
   AlertCircle,
@@ -199,23 +200,13 @@ export function CalendarView({ workingSchedule }: CalendarViewProps) {
         gsap.set(el, { x: 0, opacity: rightSidebarOpen ? 1 : 0 });
         return;
       }
-      const mm = gsap.matchMedia();
-      mm.add(
-        {
-          reduce: "(prefers-reduced-motion: reduce)",
-          motion: "(prefers-reduced-motion: no-preference)",
-        },
-        (context) => {
-          const { reduce } = context.conditions as { reduce: boolean };
-          gsap.to(el, {
-            x: rightSidebarOpen || reduce ? 0 : 28,
-            opacity: rightSidebarOpen ? 1 : 0,
-            duration: reduce ? 0.18 : 0.48,
-            ease: "expo.out",
-            overwrite: "auto",
-          });
-        }
-      );
+      gsap.to(el, {
+        x: rightSidebarOpen ? 0 : 28,
+        opacity: rightSidebarOpen ? 1 : 0,
+        duration: 0.48,
+        ease: "expo.out",
+        overwrite: "auto",
+      });
     },
     { scope: rightSidebarRef, dependencies: [rightSidebarOpen, reduceMotion] }
   );
@@ -919,9 +910,12 @@ export function CalendarView({ workingSchedule }: CalendarViewProps) {
                         } ${item.completed ? "line-through opacity-60" : ""}`}
                       >
                         {item.providerLogoSrc && (
-                          <img
+                          <Image
                             src={item.providerLogoSrc}
                             alt=""
+                            width={12}
+                            height={12}
+                            unoptimized
                             className={`h-3 w-3 shrink-0 object-contain ${
                               item.providerDarkInvert ? "dark:invert" : ""
                             }`}
@@ -997,9 +991,12 @@ export function CalendarView({ workingSchedule }: CalendarViewProps) {
                           } ${item.completed ? "line-through opacity-60" : ""}`}
                         >
                           {item.providerLogoSrc && (
-                            <img
+                            <Image
                               src={item.providerLogoSrc}
                               alt=""
+                              width={12}
+                              height={12}
+                              unoptimized
                               className={`h-3 w-3 shrink-0 object-contain ${
                                 item.providerDarkInvert ? "dark:invert" : ""
                               }`}
@@ -1120,9 +1117,12 @@ export function CalendarView({ workingSchedule }: CalendarViewProps) {
                         >
                           <div className="flex items-center gap-1 text-[11px] font-semibold truncate">
                             {item.providerLogoSrc && (
-                              <img
+                              <Image
                                 src={item.providerLogoSrc}
                                 alt=""
+                                width={12}
+                                height={12}
+                                unoptimized
                                 className={`h-3 w-3 shrink-0 object-contain ${
                                   item.providerDarkInvert ? "dark:invert" : ""
                                 }`}
@@ -1220,9 +1220,12 @@ export function CalendarView({ workingSchedule }: CalendarViewProps) {
                                 {item.completed && <Check className="h-3 w-3" />}
                               </button>
                             ) : item.providerLogoSrc ? (
-                              <img
+                              <Image
                                 src={item.providerLogoSrc}
                                 alt={item.providerName}
+                                width={16}
+                                height={16}
+                                unoptimized
                                 className={`h-4 w-4 shrink-0 object-contain ${
                                   item.providerDarkInvert ? "dark:invert" : ""
                                 }`}
@@ -1490,9 +1493,12 @@ export function CalendarView({ workingSchedule }: CalendarViewProps) {
             <div className="flex items-start justify-between gap-3">
               <div className="flex items-center gap-2.5 min-w-0">
                 {selectedItem.providerLogoSrc && (
-                  <img
+                  <Image
                     src={selectedItem.providerLogoSrc}
                     alt={selectedItem.providerName}
+                    width={20}
+                    height={20}
+                    unoptimized
                     className={`h-5 w-5 shrink-0 object-contain ${
                       selectedItem.providerDarkInvert ? "dark:invert" : ""
                     }`}
