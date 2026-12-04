@@ -61,6 +61,7 @@ import { AVATAR_PRESETS, getAvatarGradient } from "@/lib/avatar-presets";
 import { formatMicrocreditsAsCredits } from "@/lib/ai/pricing";
 import type { AiFundingMode } from "@/lib/ai/types";
 import { RolesPermissionsPanel } from "./settings/RolesPermissionsPanel";
+import { humanizeIntegrationError } from "@/lib/integrations/humanize-error";
 import {
   GRID_SIZE_PX,
   getGridOpacityMultiplier,
@@ -4395,7 +4396,7 @@ export function SettingsHealthView({
                                   </p>
                                   {conn?.last_error && (
                                     <p className="mt-1.5 text-[11px] text-amber-700 dark:text-amber-400">
-                                      {conn.last_error}
+                                      {humanizeIntegrationError(conn.last_error, app.name)}
                                     </p>
                                   )}
                                   {supportsSync && connected && (conn?.last_synced_at || conn?.last_sync_error || conn?.sync_status === "syncing") && (
@@ -4408,9 +4409,11 @@ export function SettingsHealthView({
                                           {new Date(conn.last_synced_at).toLocaleString()}
                                         </div>
                                       ) : null}
-                                      {conn?.last_sync_error && (
+                                      {conn?.last_sync_error &&
+                                        humanizeIntegrationError(conn.last_sync_error, app.name) !==
+                                          humanizeIntegrationError(conn?.last_error, app.name) && (
                                         <p className="text-amber-700 dark:text-amber-400">
-                                          {conn.last_sync_error}
+                                          {humanizeIntegrationError(conn.last_sync_error, app.name)}
                                         </p>
                                       )}
                                     </div>

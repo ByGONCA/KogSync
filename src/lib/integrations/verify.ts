@@ -4,6 +4,7 @@ import {
   signWebhookPayload,
 } from "@/lib/security";
 import { isValidShopifyDomain } from "./oauth";
+import { humanizeIntegrationError } from "./humanize-error";
 
 export interface VerificationResult {
   ok: boolean;
@@ -81,7 +82,7 @@ function mapFailure(providerName: string, status: number, detail?: string): Veri
   }
   return {
     ok: false,
-    error: detail || `${providerName} verification failed (HTTP ${status}).`,
+    error: humanizeIntegrationError(detail, providerName, status),
   };
 }
 
