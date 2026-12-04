@@ -183,6 +183,27 @@ export async function POST(req: Request) {
     }
 
     if (payload.action === "update_role") {
+      if (!access.isOwner) {
+        const { data: existingRole } = await supabase
+          .from("workspace_roles")
+          .select("id, permissions")
+          .eq("id", payload.roleId)
+          .eq("workspace_id", wsId)
+          .maybeSingle();
+        if (!existingRole) {
+          return NextResponse.json({ error: "Role not found" }, { status: 404 });
+        }
+        const existingPerms = Array.isArray(existingRole.permissions)
+          ? existingRole.permissions.filter((p): p is string => typeof p === "string")
+          : [];
+        if (existingPerms.some((p) => !access.permissions.has(p))) {
+          return NextResponse.json(
+            { error: "Cannot modify a role with permissions you do not hold" },
+            { status: 403 }
+          );
+        }
+      }
+
       const updates: Database["public"]["Tables"]["workspace_roles"]["Update"] = {
         updated_at: new Date().toISOString(),
       };
@@ -211,6 +232,26 @@ export async function POST(req: Request) {
     }
 
     if (payload.action === "delete_role") {
+      if (!access.isOwner) {
+        const { data: existingRole } = await supabase
+          .from("workspace_roles")
+          .select("id, permissions")
+          .eq("id", payload.roleId)
+          .eq("workspace_id", wsId)
+          .maybeSingle();
+        if (existingRole) {
+          const existingPerms = Array.isArray(existingRole.permissions)
+            ? existingRole.permissions.filter((p): p is string => typeof p === "string")
+            : [];
+          if (existingPerms.some((p) => !access.permissions.has(p))) {
+            return NextResponse.json(
+              { error: "Cannot delete a role with permissions you do not hold" },
+              { status: 403 }
+            );
+          }
+        }
+      }
+
       const { error } = await supabase
         .from("workspace_roles")
         .delete()
@@ -236,10 +277,10 @@ export async function POST(req: Request) {
       uniqueIds.length > 0
         ? supabase
             .from("workspace_roles")
-            .select("id")
+            .select("id, permissions")
             .eq("workspace_id", wsId)
             .in("id", uniqueIds)
-        : Promise.resolve({ data: [], error: null }),
+        : Promise.resolve({ data: [] as Array<{ id: string; permissions: unknown }>, error: null }),
     ]);
 
     if (memberCheck.error || !memberCheck.data) {
@@ -254,6 +295,20 @@ export async function POST(req: Request) {
         { error: "One or more roleIds do not belong to this workspace" },
         { status: 400 }
       );
+    }
+
+    if (!access.isOwner && rolesCheck.data) {
+      for (const roleRow of rolesCheck.data) {
+        const rolePerms = Array.isArray(roleRow.permissions)
+          ? roleRow.permissions.filter((p): p is string => typeof p === "string")
+          : [];
+        if (rolePerms.some((p) => !access.permissions.has(p))) {
+          return NextResponse.json(
+            { error: "Cannot assign a role with permissions you do not hold" },
+            { status: 403 }
+          );
+        }
+      }
     }
 
     const { error: delErr } = await supabase

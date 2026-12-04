@@ -306,10 +306,9 @@ export async function buildWorkspaceGroundingContext(
     : [];
 
   const access = await getWorkspaceAccessContext().catch(() => null);
+  const accessValid = Boolean(access && access.workspace && !access.error);
   const financeModuleAllowed =
-    access === null
-      ? true
-      : Boolean(access.workspace && !access.error && canAccessTarget(access, "module", "invoices"));
+    accessValid && access !== null && canAccessTarget(access, "module", "invoices");
 
   const rawTargetIntegrationProviders =
     !params.useEverything && selectedIntegrationProviders.length > 0
@@ -319,10 +318,8 @@ export async function buildWorkspaceGroundingContext(
   const targetIntegrationProviders = rawTargetIntegrationProviders.filter((pid) => {
     const isFin = (FINANCE_PROVIDER_IDS as readonly string[]).includes(pid);
     if (isFin && !financeModuleAllowed) return false;
-    if (access && access.workspace && !access.error) {
-      return canAccessTarget(access, "integration", pid);
-    }
-    return true;
+    if (!accessValid || access === null) return false;
+    return canAccessTarget(access, "integration", pid);
   });
 
   const integrationItemsQuery =

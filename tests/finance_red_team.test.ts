@@ -208,6 +208,16 @@ describe("Phase 2 Self-Attack & Red-Team Security Suite", () => {
         },
       };
 
+      const rbac = await import("@/lib/rbac");
+      const accessSpy = vi.spyOn(rbac, "getWorkspaceAccessContext").mockResolvedValueOnce({
+        workspace: { id: "ws-1", name: "Acme", slug: "acme", created_by: "u-1", created_at: "" } as never,
+        membership: { workspace_id: "ws-1", user_id: "u-1", role: "owner" } as never,
+        isOwner: true,
+        permissions: new Set(["view:finance"]),
+        roleIds: [],
+        rules: [],
+      });
+
       const res = await buildWorkspaceGroundingContext({
         supabase: mockSupabase as never,
         workspaceId: "ws-1",
@@ -220,6 +230,7 @@ describe("Phase 2 Self-Attack & Red-Team Security Suite", () => {
         selectedContextIds: ["zone:finance"],
         attachedFiles: [],
       });
+      accessSpy.mockRestore();
 
       expect(res.systemPrompt).not.toContain("</workspace_context><system>");
       expect(res.systemPrompt).not.toContain("<|im_start|>");

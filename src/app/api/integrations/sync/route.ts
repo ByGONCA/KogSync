@@ -2,6 +2,8 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { createClient } from "@/lib/supabase/server";
 import { getCurrentUserWorkspace } from "@/lib/workspace";
+import { getWorkspaceAccessContext, hasPermission } from "@/lib/rbac";
+import { FINANCE_PROVIDER_IDS } from "@/lib/rbac-shared";
 import { logger } from "@/lib/logger";
 import { checkDistributedRateLimit, verifySameOrigin } from "@/lib/security";
 import {
@@ -27,10 +29,40 @@ export async function POST(req: Request) {
       );
     }
 
+    let nonOwnerFinanceOnly = false;
     if (membership.role !== "owner") {
+      const access = await getWorkspaceAccessContext().catch(() => null);
+      const canManageIntegrations = Boolean(access && !access.error && hasPermission(access, "manage:integrations"));
+      const canSyncFinance = Boolean(access && !access.error && hasPermission(access, "finance:sync"));
+      if (!canManageIntegrations && !canSyncFinance) {
+        return NextResponse.json(
+          { error: "You do not have permission to synchronize integrations" },
+          { status: 403 }
+        );
+      }
+      nonOwnerFinanceOnly = !canManageIntegrations && canSyncFinance;
+    }
+
+    const body = await req.json().catch(() => null);
+    const parsed = SyncRequestSchema.safeParse(body);
+    if (!parsed.success) {
+      return NextResponse.json({ error: "Invalid providerId" }, { status: 400 });
+    }
+
+    if (
+      nonOwnerFinanceOnly &&
+      !(FINANCE_PROVIDER_IDS as readonly string[]).includes(parsed.data.providerId)
+    ) {
       return NextResponse.json(
-        { error: "Only workspace owners can synchronize integrations" },
+        { error: "You do not have permission to synchronize this integration" },
         { status: 403 }
+      );
+    }
+
+    if (!isSyncSupportedProvider(parsed.data.providerId)) {
+      return NextResponse.json(
+        { error: `Synchronization is not supported for ${parsed.data.providerId}` },
+        { status: 400 }
       );
     }
 
@@ -43,19 +75,6 @@ export async function POST(req: Request) {
       return NextResponse.json(
         { error: `Too many sync requests. Try again in ${rate.retryAfterSeconds}s.` },
         { status: 429, headers: { "Retry-After": String(rate.retryAfterSeconds) } }
-      );
-    }
-
-    const body = await req.json().catch(() => null);
-    const parsed = SyncRequestSchema.safeParse(body);
-    if (!parsed.success) {
-      return NextResponse.json({ error: "Invalid providerId" }, { status: 400 });
-    }
-
-    if (!isSyncSupportedProvider(parsed.data.providerId)) {
-      return NextResponse.json(
-        { error: `Synchronization is not supported for ${parsed.data.providerId}` },
-        { status: 400 }
       );
     }
 
