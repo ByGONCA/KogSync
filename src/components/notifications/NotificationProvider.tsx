@@ -292,13 +292,13 @@ export function NotificationProvider({
           role="dialog"
           aria-modal="true"
           aria-labelledby="inbox-modal-title"
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-[2px] p-4"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4"
           onClick={closeModal}
         >
           <div
             ref={modalRef}
             onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-lg overflow-hidden rounded-2xl border border-border-strong/70 bg-surface/95 backdrop-blur-xl shadow-[0_24px_64px_-16px_rgba(0,0,0,0.65),inset_0_1px_0_rgba(255,255,255,0.08)]"
+            className="w-full max-w-lg overflow-hidden rounded-2xl border border-border-strong/70 bg-surface shadow-[0_24px_64px_-16px_rgba(0,0,0,0.65),inset_0_1px_0_rgba(255,255,255,0.08)]"
           >
             {/* Header */}
             <div className="flex items-start justify-between gap-3 px-5 pt-5 pb-4">
