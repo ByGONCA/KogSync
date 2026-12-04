@@ -5,7 +5,7 @@ import { encryptToken } from "@/lib/crypto";
 import { getEnv } from "@/lib/env";
 import { logger } from "@/lib/logger";
 import { checkDistributedRateLimit } from "@/lib/security";
-import { INTEGRATION_BY_ID } from "@/lib/integrations/catalog";
+import { INTEGRATION_BY_ID, INTEGRATION_CATALOG } from "@/lib/integrations/catalog";
 import {
   getIntegrationScopes,
   getOAuthCredentials,
@@ -214,33 +214,50 @@ export async function GET(
         ? "expired"
         : "error";
 
-    const { data: upserted, error: upsertErr } = await supabase
+    const rawBundle = extraConfig.bundleEcosystem;
+    const bundleEcosystem =
+      (rawBundle === "google_workspace" || rawBundle === "microsoft365") &&
+      item.ecosystem === rawBundle
+        ? rawBundle
+        : null;
+    const cleanConfig = { ...extraConfig };
+    delete cleanConfig.bundleEcosystem;
+
+    const targetItems = bundleEcosystem
+      ? INTEGRATION_CATALOG.filter((c) => c.ecosystem === bundleEcosystem)
+      : [item];
+
+    const encryptedAccess = encryptToken(accessToken);
+    const encryptedRefresh = refreshToken ? encryptToken(refreshToken) : null;
+    const hint = maskToken(accessToken);
+    const lastError = check.ok ? null : (check.error || "Verification failed").slice(0, 500);
+
+    const { data: upsertedRows, error: upsertErr } = await supabase
       .from("workspace_integrations")
       .upsert(
-        {
+        targetItems.map((target) => ({
           workspace_id: workspace.id,
-          provider_id: provider,
-          auth_type: "oauth2",
+          provider_id: target.id,
+          auth_type: "oauth2" as const,
           status: nextStatus,
-          display_label: check.displayLabel ?? item.name,
+          display_label: check.displayLabel ?? target.name,
           external_account_id: check.externalAccountId ?? null,
           scopes: grantedScopes,
-          token_hint: maskToken(accessToken),
-          config: extraConfig,
+          token_hint: hint,
+          config: cleanConfig,
           token_expires_at: tokenExpiresAt,
           last_verified_at: now,
-          last_error: check.ok ? null : (check.error || "Verification failed").slice(0, 500),
-          sync_status: "idle",
+          last_error: lastError,
+          sync_status: "idle" as const,
           last_sync_error: null,
           updated_by: membership.user_id,
           updated_at: now,
-        },
+        })),
         { onConflict: "workspace_id,provider_id" }
       )
-      .select("id")
-      .single();
+      .select("id");
 
-    if (upsertErr || !upserted) {
+    if (upsertErr || !upsertedRows || upsertedRows.length === 0) {
       logger.error("Failed to save OAuth integration", {
         provider,
         error: upsertErr?.message,
@@ -248,17 +265,17 @@ export async function GET(
       return redirectWithError("Failed to save OAuth connection.");
     }
 
-    const secretPayload = {
-      integration_id: upserted.id,
+    const secretPayloads = upsertedRows.map((row) => ({
+      integration_id: row.id,
       workspace_id: workspace.id,
-      encrypted_access_token: encryptToken(accessToken),
-      encrypted_refresh_token: refreshToken ? encryptToken(refreshToken) : null,
+      encrypted_access_token: encryptedAccess,
+      encrypted_refresh_token: encryptedRefresh,
       updated_at: now,
-    };
+    }));
 
     const { error: secErr } = await supabase
       .from("workspace_integration_secrets")
-      .upsert(secretPayload, { onConflict: "integration_id" });
+      .upsert(secretPayloads, { onConflict: "integration_id" });
 
     if (secErr) {
       logger.error("Failed to store OAuth tokens", {
@@ -268,7 +285,10 @@ export async function GET(
       await supabase
         .from("workspace_integrations")
         .delete()
-        .eq("id", upserted.id)
+        .in(
+          "id",
+          upsertedRows.map((r) => r.id)
+        )
         .eq("workspace_id", workspace.id);
       return redirectWithError("Failed to store encrypted OAuth tokens.");
     }
@@ -280,7 +300,7 @@ export async function GET(
     }
 
     return NextResponse.redirect(
-      `${appUrl}${redirectTarget}?connected=${encodeURIComponent(provider)}`
+      `${appUrl}${redirectTarget}?connected=${encodeURIComponent(bundleEcosystem ?? provider)}`
     );
   } catch (err) {
     logger.error("Unexpected error in OAuth callback", {
