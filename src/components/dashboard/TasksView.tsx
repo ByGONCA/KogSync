@@ -36,6 +36,10 @@ import {
   type TaskVisibility,
   type WorkspaceTask,
 } from "@/lib/tasks/validation";
+import {
+  EngineeringContextDrawer,
+  type EngineeringIntegrationItem,
+} from "@/components/dashboard/integrations/EngineeringContextDrawer";
 
 const STATUS_META: Record<
   TaskStatus,
@@ -111,6 +115,7 @@ export function TasksView() {
 
   // Create form state
   const [composerOpen, setComposerOpen] = useState(false);
+  const [engineeringDrawerOpen, setEngineeringDrawerOpen] = useState(false);
   const [title, setTitle] = useState("");
   const [description, setDescription] = useState("");
   const [priority, setPriority] = useState<TaskPriority>("medium");
@@ -150,6 +155,32 @@ export function TasksView() {
   useEffect(() => {
     void fetchTasks();
   }, [fetchTasks]);
+
+  const handleImportEngineeringTask = async (item: EngineeringIntegrationItem) => {
+    const descParts = [item.excerpt, item.source_url ? `Source: ${item.source_url}` : null].filter(
+      Boolean
+    );
+    const res = await fetch("/api/tasks", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        title: item.title.slice(0, 200),
+        description: descParts.join("\n\n").slice(0, 2000),
+        status: "todo",
+        priority: item.provider_id === "sentry" ? "high" : "medium",
+        visibility: item.visibility,
+        tags: [item.provider_id, item.resource_type].slice(0, 5),
+      }),
+    });
+    const data = (await res.json().catch(() => ({}))) as {
+      task?: WorkspaceTask;
+      error?: string;
+    };
+    if (!res.ok || !data.task) {
+      throw new Error(data.error || "Failed to import task");
+    }
+    setTasks((prev) => [data.task!, ...prev]);
+  };
 
   const handleCreateTask = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -331,6 +362,15 @@ export function TasksView() {
             </div>
             <Button
               size="sm"
+              variant="secondary"
+              onClick={() => setEngineeringDrawerOpen(true)}
+              className="gap-1.5"
+            >
+              <Sparkles className="h-3.5 w-3.5" />
+              Import from Engineering
+            </Button>
+            <Button
+              size="sm"
               onClick={() => setComposerOpen((v) => !v)}
               className="gap-1.5"
             >
@@ -340,6 +380,15 @@ export function TasksView() {
           </div>
         </div>
       </ScrollReveal>
+
+      <EngineeringContextDrawer
+        open={engineeringDrawerOpen}
+        onClose={() => setEngineeringDrawerOpen(false)}
+        title="Import Engineering Item as Task"
+        subtitle="Select a synced GitHub, GitLab, Linear, Jira, Figma, Sentry, or PostHog item to create a workspace task."
+        actionLabel="Create Task"
+        onAction={handleImportEngineeringTask}
+      />
 
       {composerOpen && (
         <form
@@ -558,7 +607,7 @@ export function TasksView() {
         <TabTransition transitionKey={`${viewMode}-${statusFilter}`}>
           {viewMode === "list" ? (
             <div className="divide-y divide-border-subtle rounded-xl border border-border-subtle bg-surface">
-              {filteredTasks.map((task) => {
+              {filteredTasks.map((task, idx) => {
                 const isBusy = Boolean(busyTaskIds[task.id]);
                 const dueLabel = formatDueDate(task.due_at);
                 const pMeta = PRIORITY_META[task.priority] ?? PRIORITY_META.medium;
@@ -566,8 +615,12 @@ export function TasksView() {
                 const StatusIcon = sMeta.icon;
 
                 return (
-                  <div
+                  <ScrollReveal
                     key={task.id}
+                    variant="up"
+                    delayMs={(idx % 6) * 25}
+                  >
+                  <div
                     className="flex flex-col gap-3 px-4 py-3 sm:flex-row sm:items-center sm:justify-between"
                   >
                     <div className="flex min-w-0 items-start gap-3">
@@ -710,6 +763,7 @@ export function TasksView() {
                       </HoldButton>
                     </div>
                   </div>
+                  </ScrollReveal>
                 );
               })}
             </div>

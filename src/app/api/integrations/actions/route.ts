@@ -11,15 +11,21 @@ import {
   postSlackMessage,
 } from "@/lib/integrations/providers/communication";
 import { dispatchWebhookEvent } from "@/lib/integrations/providers/automation";
+import {
+  createGitHubIssue,
+  createJiraIssue,
+  createLinearIssue,
+} from "@/lib/integrations/providers/engineering";
 
 const ActionRequestSchema = z.object({
-  providerId: z.enum(["slack", "discord", "webhooks", "zapier"]),
-  action: z.enum(["post_message", "dispatch_event"]),
+  providerId: z.enum(["slack", "discord", "webhooks", "zapier", "github", "linear", "jira"]),
+  action: z.enum(["post_message", "dispatch_event", "create_issue"]),
   targetId: z
     .string()
     .trim()
-    .regex(/^[A-Za-z0-9_-]{1,128}$/, "Invalid target channel ID")
+    .regex(/^[A-Za-z0-9_.:/-]{1,128}$/, "Invalid target identifier")
     .optional(),
+  title: z.string().trim().min(1).max(250).optional(),
   message: z.string().trim().min(1).max(3000),
   eventName: z
     .string()
@@ -74,7 +80,7 @@ export async function POST(req: Request) {
       );
     }
 
-    const { providerId, action, targetId, message, eventName, metadata } = parsed.data;
+    const { providerId, action, targetId, title, message, eventName, metadata } = parsed.data;
     const supabase = await createClient();
     const tokenRes = await getValidIntegrationToken({
       supabase,
@@ -127,6 +133,57 @@ export async function POST(req: Request) {
           data: { message, ...(metadata ?? {}) },
         });
         return { status: 200, payload: { ok: true, providerId, result: out } };
+      }
+
+      if (action === "create_issue") {
+        const issueTitle = title || message.slice(0, 120);
+        if (providerId === "github") {
+          const repo = targetId || (tokenRes.config.repos || "").split(",")[0]?.trim() || "";
+          if (!repo) {
+            return {
+              status: 400,
+              payload: { ok: false, error: "targetId (owner/repo) is required for GitHub." },
+            };
+          }
+          const out = await createGitHubIssue({ accessToken, repo, title: issueTitle, body: message });
+          return { status: 200, payload: { ok: true, providerId, result: out } };
+        }
+        if (providerId === "linear") {
+          if (!targetId) {
+            return {
+              status: 400,
+              payload: { ok: false, error: "targetId (Linear teamId) is required." },
+            };
+          }
+          const out = await createLinearIssue({
+            accessToken,
+            authType: tokenRes.authType,
+            teamId: targetId,
+            title: issueTitle,
+            description: message,
+          });
+          return { status: 200, payload: { ok: true, providerId, result: out } };
+        }
+        if (providerId === "jira") {
+          const [cloudId, projectKey] = (targetId || "").split(":");
+          if (!cloudId || !projectKey) {
+            return {
+              status: 400,
+              payload: {
+                ok: false,
+                error: "targetId (cloudId:projectKey) is required for Jira.",
+              },
+            };
+          }
+          const out = await createJiraIssue({
+            accessToken,
+            cloudId,
+            projectKey,
+            summary: issueTitle,
+            description: message,
+          });
+          return { status: 200, payload: { ok: true, providerId, result: out } };
+        }
       }
 
       return {

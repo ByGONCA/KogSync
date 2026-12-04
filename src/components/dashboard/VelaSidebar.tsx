@@ -15,7 +15,6 @@ import {
   FileText,
   GitFork,
   HelpCircle,
-  Inbox,
   Keyboard,
   LayoutDashboard,
   LogOut,
@@ -34,6 +33,7 @@ import {
 } from "lucide-react";
 import { useTheme } from "@/components/theme/ThemeProvider";
 import { HoldButton } from "@/components/ui/hold-button";
+import { SidebarNotificationDock } from "@/components/notifications/SidebarNotificationDock";
 import { logoutAction } from "@/lib/auth/actions";
 import { getAvatarGradient } from "@/lib/avatar-presets";
 import {
@@ -59,6 +59,7 @@ interface VelaSidebarProps {
   inboxUnreadCount?: number;
   tasksCount?: number;
   invoicesCount?: number;
+  visibleModules?: Record<string, boolean>;
 }
 
 interface NavItem {
@@ -78,8 +79,8 @@ export function VelaSidebar({
   user,
   workspace,
   membership,
-  inboxUnreadCount = 0,
   invoicesCount = 0,
+  visibleModules,
 }: VelaSidebarProps) {
   const { theme } = useTheme();
   const [platform, setPlatform] = useState<ClientPlatform>("windows");
@@ -147,40 +148,40 @@ export function VelaSidebar({
   const primaryItems: NavItem[] = [
     { id: "ask", label: "KogAI", icon: Orbit },
     { id: "dashboard", label: "Overview", icon: LayoutDashboard },
-    {
-      id: "inbox",
-      label: "Inbox",
-      icon: Inbox,
-      badge: inboxUnreadCount > 0 ? String(inboxUnreadCount) : undefined,
-    },
   ];
 
   // Section 2: Your Space (Calendar, Pages, Emails, Whiteboards)
-  const yourSpaceItems: NavItem[] = [
-    { id: "calendar", label: "Calendar", icon: CalendarDays },
-    { id: "notes", label: "Pages", icon: FileText },
-    { id: "emails", label: "Emails", icon: Mail },
-    { id: "whiteboards", label: "Whiteboards", icon: Tv },
-  ];
+  const yourSpaceItems: NavItem[] = (
+    [
+      { id: "calendar", label: "Calendar", icon: CalendarDays },
+      { id: "notes", label: "Pages", icon: FileText },
+      { id: "emails", label: "Emails", icon: Mail },
+      { id: "whiteboards", label: "Whiteboards", icon: Tv },
+    ] as NavItem[]
+  ).filter((item) => visibleModules?.[item.id] ?? true);
 
   // Section 3: Workspace / Company (Documents, Contracts, Workflows)
-  const workspaceItems: NavItem[] = [
-    { id: "documents", label: "Documents", icon: FileText },
-    { id: "contracts", label: "Contracts", icon: FileCheck2 },
-    { id: "workflows", label: "Workflows", icon: GitFork },
-  ];
+  const workspaceItems: NavItem[] = (
+    [
+      { id: "documents", label: "Documents", icon: FileText },
+      { id: "contracts", label: "Contracts", icon: FileCheck2 },
+      { id: "workflows", label: "Workflows", icon: GitFork },
+    ] as NavItem[]
+  ).filter((item) => visibleModules?.[item.id] ?? true);
 
   // Section 4: Operations & System (Automations, Analytics, Invoices)
-  const operationItems: NavItem[] = [
-    { id: "automations", label: "Automations", icon: Zap },
-    { id: "analytics", label: "Analytics", icon: Activity },
-    {
-      id: "invoices",
-      label: "Invoices",
-      icon: Receipt,
-      badge: invoicesCount > 0 ? String(invoicesCount) : undefined,
-    },
-  ];
+  const operationItems: NavItem[] = (
+    [
+      { id: "automations", label: "Automations", icon: Zap },
+      { id: "analytics", label: "Analytics", icon: Activity },
+      {
+        id: "invoices",
+        label: "Invoices",
+        icon: Receipt,
+        badge: invoicesCount > 0 ? String(invoicesCount) : undefined,
+      },
+    ] as NavItem[]
+  ).filter((item) => visibleModules?.[item.id] ?? true);
 
   const renderNavItem = (item: NavItem) => {
     const Icon = item.icon;
@@ -553,6 +554,9 @@ export function VelaSidebar({
         )}
         </div>
       </div>
+
+      {/* Bottom-Left Inbox & UX Notification Cards */}
+      <SidebarNotificationDock collapsed={collapsed} />
 
       {/* Clean Footer: User Profile */}
       <div className="mt-auto pt-2 border-t border-border-subtle w-full">

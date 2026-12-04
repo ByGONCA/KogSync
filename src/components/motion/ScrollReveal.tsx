@@ -3,7 +3,7 @@
 import React, { useEffect, useRef } from "react";
 import { cn } from "@/lib/utils";
 import { useTheme } from "@/components/theme/ThemeProvider";
-import { gsap, useGSAP } from "./gsap";
+import { gsap } from "./gsap";
 
 export type ScrollRevealVariant = "up" | "left" | "right" | "scale";
 
@@ -13,121 +13,153 @@ interface ScrollRevealProps {
   delayMs?: number;
   variant?: ScrollRevealVariant;
   /**
-   * When true, items animate out when leaving the viewport and re-animate
-   * directionally (from above when scrolling up, from below when scrolling down).
+   * When true (default), items reset off-screen and re-animate directionally
+   * (from above when scrolling up, from below when scrolling down).
    */
   repeat?: boolean;
 }
 
+type ObserverEntryHandler = (entry: IntersectionObserverEntry) => void;
+
+interface SharedObserverBucket {
+  observer: IntersectionObserver;
+  handlers: Map<Element, ObserverEntryHandler>;
+}
+
+const SHARED_OBSERVERS = new WeakMap<object, SharedObserverBucket>();
+const WINDOW_ROOT_KEY = {};
+
+function findScrollParent(el: HTMLElement): HTMLElement | null {
+  let parent = el.parentElement;
+  while (parent && parent !== document.body && parent !== document.documentElement) {
+    const overflowY = window.getComputedStyle(parent).overflowY;
+    if (
+      (overflowY === "auto" || overflowY === "scroll" || overflowY === "overlay") &&
+      parent.scrollHeight > parent.clientHeight
+    ) {
+      return parent;
+    }
+    parent = parent.parentElement;
+  }
+  return null;
+}
+
+function getSharedObserver(root: HTMLElement | null): SharedObserverBucket {
+  const key = root ?? WINDOW_ROOT_KEY;
+  const existing = SHARED_OBSERVERS.get(key);
+  if (existing) return existing;
+
+  const handlers = new Map<Element, ObserverEntryHandler>();
+  const observer = new IntersectionObserver(
+    (entries) => {
+      for (const entry of entries) {
+        const handler = handlers.get(entry.target);
+        if (handler) handler(entry);
+      }
+    },
+    {
+      root,
+      threshold: 0.02,
+      rootMargin: "0px 0px -4px 0px",
+    }
+  );
+
+  const bucket = { observer, handlers };
+  SHARED_OBSERVERS.set(key, bucket);
+  return bucket;
+}
+
+function getHiddenVars(variant: ScrollRevealVariant, direction: "above" | "below") {
+  if (variant === "left") return { x: -12, y: 0, scale: 1, opacity: 0 };
+  if (variant === "right") return { x: 12, y: 0, scale: 1, opacity: 0 };
+  if (variant === "scale") return { x: 0, y: 0, scale: 0.97, opacity: 0 };
+  return {
+    x: 0,
+    y: direction === "above" ? -10 : 10,
+    scale: 1,
+    opacity: 0,
+  };
+}
+
 /**
- * GSAP-powered viewport-triggered reveal when Reduce Motion is off,
- * falling back to instant/lightweight rendering when Reduce Motion is on.
+ * High-performance GSAP viewport-triggered reveal using a shared IntersectionObserver
+ * per scroll container, zero forced reflows on mount, and GPU-composited transforms.
+ * Falls back to static/instant rendering when Reduce Motion is enabled.
  */
 export function ScrollReveal({
   children,
   className,
   delayMs = 0,
   variant = "up",
-  repeat = false,
+  repeat = true,
 }: ScrollRevealProps) {
   const ref = useRef<HTMLDivElement>(null);
-  const hasEnteredRef = useRef(false);
+  const initializedRef = useRef(false);
   const { reduceMotion } = useTheme();
 
-  useGSAP(
-    () => {
-      const el = ref.current;
-      if (!el) return;
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
 
-      if (reduceMotion || typeof IntersectionObserver === "undefined") {
-        gsap.set(el, { clearProps: "all" });
+    if (reduceMotion || typeof IntersectionObserver === "undefined") {
+      gsap.killTweensOf(el);
+      gsap.set(el, { clearProps: "all" });
+      initializedRef.current = false;
+      return;
+    }
+
+    const scrollRoot = findScrollParent(el);
+    const { observer, handlers } = getSharedObserver(scrollRoot);
+
+    const handleEntry: ObserverEntryHandler = (entry) => {
+      const rootTop = entry.rootBounds?.top ?? 0;
+      const dir = entry.boundingClientRect.top < rootTop ? "above" : "below";
+
+      if (!initializedRef.current) {
+        initializedRef.current = true;
+        if (entry.isIntersecting) {
+          return;
+        }
+        gsap.set(el, { ...getHiddenVars(variant, dir), force3D: true });
         return;
       }
 
-      const mm = gsap.matchMedia();
-      mm.add(
-        {
-          reduce: "(prefers-reduced-motion: reduce)",
-          motion: "(prefers-reduced-motion: no-preference)",
-        },
-        (context) => {
-          const { reduce } = context.conditions as { reduce: boolean };
-
-          const getFromVars = (direction: "above" | "below") => {
-            if (reduce) return { opacity: 0 };
-            if (variant === "left") return { x: -16, opacity: 0 };
-            if (variant === "right") return { x: 16, opacity: 0 };
-            if (variant === "scale") return { scale: 0.96, opacity: 0 };
-            return {
-              y: direction === "above" ? -14 : 14,
-              opacity: 0,
-            };
-          };
-
-          const rect = el.getBoundingClientRect();
-          const initiallyInView =
-            rect.top < window.innerHeight && rect.bottom > 0;
-          if (!initiallyInView) {
-            gsap.set(el, getFromVars(rect.top < 0 ? "above" : "below"));
+      if (entry.isIntersecting) {
+        gsap.fromTo(
+          el,
+          { ...getHiddenVars(variant, dir), force3D: true },
+          {
+            x: 0,
+            y: 0,
+            scale: 1,
+            opacity: 1,
+            duration: 0.28,
+            delay: Math.min(delayMs, 90) / 1000,
+            ease: "power2.out",
+            force3D: true,
+            overwrite: "auto",
           }
-
-          const observer = new IntersectionObserver(
-            (entries) => {
-              for (const entry of entries) {
-                if (entry.isIntersecting) {
-                  const dir =
-                    entry.boundingClientRect.top < 0 ? "above" : "below";
-                  if (!hasEnteredRef.current || repeat) {
-                    hasEnteredRef.current = true;
-                    gsap.fromTo(
-                      el,
-                      getFromVars(dir),
-                      {
-                        x: 0,
-                        y: 0,
-                        scale: 1,
-                        opacity: 1,
-                        duration: reduce ? 0.18 : 0.48,
-                        delay: Math.min(delayMs, 200) / 1000,
-                        ease: "expo.out",
-                        clearProps: "transform,opacity",
-                        overwrite: "auto",
-                      }
-                    );
-                  }
-                  if (!repeat) {
-                    observer.disconnect();
-                  }
-                } else if (repeat) {
-                  const dir =
-                    entry.boundingClientRect.top < 0 ? "above" : "below";
-                  gsap.to(el, {
-                    ...getFromVars(dir),
-                    duration: reduce ? 0.14 : 0.24,
-                    ease: "power2.in",
-                    overwrite: "auto",
-                  });
-                }
-              }
-            },
-            { threshold: 0.04, rootMargin: "0px 0px -10px 0px" }
-          );
-
-          observer.observe(el);
-          return () => observer.disconnect();
+        );
+        if (!repeat) {
+          observer.unobserve(el);
+          handlers.delete(el);
         }
-      );
-    },
-    { scope: ref, dependencies: [variant, repeat, delayMs, reduceMotion] }
-  );
-
-  useEffect(() => {
-    return () => {
-      if (ref.current) {
-        gsap.killTweensOf(ref.current);
+      } else if (repeat) {
+        // Reset off-screen instantly instead of running hidden exit tweens during fast scroll.
+        gsap.killTweensOf(el);
+        gsap.set(el, { ...getHiddenVars(variant, dir), force3D: true });
       }
     };
-  }, []);
+
+    handlers.set(el, handleEntry);
+    observer.observe(el);
+
+    return () => {
+      observer.unobserve(el);
+      handlers.delete(el);
+      gsap.killTweensOf(el);
+    };
+  }, [variant, repeat, delayMs, reduceMotion]);
 
   return (
     <div ref={ref} className={cn(className)}>

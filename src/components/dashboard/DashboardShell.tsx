@@ -27,12 +27,14 @@ import { VelaSidebar } from "./VelaSidebar";
 import { TopBar, type TopBarBreadcrumb } from "./TopBar";
 import { AskHomeView } from "./AskHomeView";
 import { AnalyticsView } from "./AnalyticsView";
-import { INITIAL_INBOX_ITEMS, InboxView, type InboxItem } from "./InboxView";
+import { INITIAL_INBOX_ITEMS, type InboxItem } from "./InboxView";
+import { NotificationProvider } from "@/components/notifications/NotificationProvider";
 import { EmailsView } from "./emails/EmailsView";
 import { CalendarView } from "./calendar/CalendarView";
 import { TasksView } from "./TasksView";
 import { WhiteboardsWorkspace } from "./whiteboards/WhiteboardsWorkspace";
 import { SettingsHealthView } from "./SettingsHealthView";
+import { FinanceView } from "./finance/FinanceView";
 import { CommandPalette } from "./CommandPalette";
 import { KnowledgeBrowserView } from "./knowledge/KnowledgeBrowserView";
 import { KnowledgeModals, type KnowledgeModalState } from "./knowledge/KnowledgeModals";
@@ -135,6 +137,25 @@ export function DashboardShell({
   const [overviewEditMode, setOverviewEditMode] = useState(false);
   const [overviewRange, setOverviewRange] = useState<"1D" | "7D" | "30D" | "90D" | "1Y">("30D");
   const [overviewRefreshTick, setOverviewRefreshTick] = useState(0);
+  const [invoicesCount, setInvoicesCount] = useState(0);
+  const [visibleModules, setVisibleModules] = useState<Record<string, boolean> | undefined>(
+    undefined
+  );
+
+  useEffect(() => {
+    let active = true;
+    fetch("/api/workspace/visibility", { cache: "no-store" })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data) => {
+        if (active && data?.resolved?.modules) {
+          setVisibleModules(data.resolved.modules);
+        }
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, []);
   const [overviewTabs, setOverviewTabs] = useState<OverviewTab[]>([
     { id: "overview", label: "Overview" },
   ]);
@@ -623,6 +644,11 @@ export function DashboardShell({
   }, [effectiveKeybinds, activeView, handleSelectView]);
 
   return (
+    <NotificationProvider
+      inboxItems={inboxItems}
+      onUpdateInboxItems={setInboxItems}
+      onNavigateView={(v) => handleSelectView(v)}
+    >
     <div className="kogsync-glass-backdrop relative flex h-screen w-full overflow-hidden bg-canvas text-fg-default">
       {activeView === "settings" ? (
         <SettingsHealthView
@@ -649,6 +675,8 @@ export function DashboardShell({
           workspace={currentWorkspace}
           membership={membership}
           inboxUnreadCount={inboxUnreadCount}
+          invoicesCount={invoicesCount}
+          visibleModules={visibleModules}
         />
       </div>
 
@@ -677,10 +705,12 @@ export function DashboardShell({
                 setMobileMenuOpen(false);
                 setCommandOpen(true);
               }}
-              user={user}
-              workspace={workspace}
+              user={currentUser}
+              workspace={currentWorkspace}
               membership={membership}
               inboxUnreadCount={inboxUnreadCount}
+              invoicesCount={invoicesCount}
+              visibleModules={visibleModules}
             />
           </div>
         </div>
@@ -750,11 +780,12 @@ export function DashboardShell({
             {activeView === "ask" && (
               <AskHomeView
                 workspace={workspace}
+                visibleModules={visibleModules}
                 onSelectView={handleSelectView}
               />
             )}
 
-            {(activeView === "dashboard" || activeView === "analytics") && (
+            {(activeView === "dashboard" || activeView === "analytics" || activeView === "inbox") && (
               <AnalyticsView
                 workspace={workspace}
                 workspaceError={workspaceError}
@@ -765,20 +796,6 @@ export function DashboardShell({
                 onExitEditMode={() => setOverviewEditMode(false)}
                 overviewTabs={overviewTabs}
                 onSelectView={(v) => handleSelectView(v)}
-              />
-            )}
-
-            {activeView === "inbox" && (
-              <InboxView
-                items={inboxItems}
-                onMarkRead={(id) =>
-                  setInboxItems((prev) =>
-                    prev.map((x) => (x.id === id ? { ...x, unread: false } : x))
-                  )
-                }
-                onMarkAllRead={() =>
-                  setInboxItems((prev) => prev.map((x) => ({ ...x, unread: false })))
-                }
               />
             )}
 
@@ -926,12 +943,24 @@ export function DashboardShell({
             )}
 
             {activeView === "invoices" && (
-              <ModuleShellPlaceholder
-                title="Finance & Invoices"
-                description="Financial ledgers, invoices, and subscription usage accounting."
-                icon={Receipt}
-                onBackHome={() => handleSelectView("dashboard")}
-              />
+              visibleModules && visibleModules.invoices === false ? (
+                <div className="mx-auto w-[90%] max-w-2xl py-16">
+                  <div className="surface-card rounded-2xl border border-border-subtle p-8 text-center space-y-3">
+                    <Receipt className="h-8 w-8 mx-auto text-fg-subtle" />
+                    <h2 className="text-base font-semibold text-fg-default">
+                      Access Restricted
+                    </h2>
+                    <p className="text-xs text-fg-subtle">
+                      Your workspace role does not include access to Finance &amp; Invoices.
+                    </p>
+                    <Button variant="secondary" size="sm" onClick={() => handleSelectView("dashboard")}>
+                      Back to Overview
+                    </Button>
+                  </div>
+                </div>
+              ) : (
+                <FinanceView onCountChange={setInvoicesCount} />
+              )
             )}
             </TabTransition>
           </SmoothScrollProvider>
@@ -959,5 +988,6 @@ export function DashboardShell({
         onMovePage={handleMovePage}
       />
     </div>
+    </NotificationProvider>
   );
 }

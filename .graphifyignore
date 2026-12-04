@@ -1,0 +1,3 @@
+# Exclude static brand/logo assets and binary icons from graphify extraction
+public/
+src/app/icon.png

@@ -48,6 +48,7 @@ import { AskActionBar } from "./AskActionBar";
 
 interface AskHomeViewProps {
   workspace: Workspace | null;
+  visibleModules?: Record<string, boolean>;
   onSelectView: (view: DashboardViewId) => void;
 }
 
@@ -135,6 +136,7 @@ const SAAS_ZONES: ContextItem[] = [
   { id: "zone:contracts", label: "Contracts", kind: "zone", detail: "Company" },
   { id: "zone:workflows", label: "Workflows", kind: "zone", detail: "Company" },
   { id: "zone:inbox", label: "Inbox", kind: "zone", detail: "Primary" },
+  { id: "zone:finance", label: "Finance & Invoices", kind: "zone", detail: "Finance" },
   { id: "zone:analytics", label: "Analytics", kind: "zone", detail: "Finance" },
 ];
 
@@ -262,6 +264,7 @@ function AgentOrb({ gradient, size = "sm" }: { gradient: string; size?: "xs" | "
 
 interface ContextPickerMenuProps {
   useEverything: boolean;
+  showFinanceZone?: boolean;
   selectedContextIds: string[];
   workspacePages: ContextItem[];
   onSelectEverything: () => void;
@@ -272,6 +275,7 @@ interface ContextPickerMenuProps {
 
 const ContextPickerMenu = React.memo(function ContextPickerMenu({
   useEverything,
+  showFinanceZone = true,
   selectedContextIds,
   workspacePages,
   onSelectEverything,
@@ -344,12 +348,15 @@ const ContextPickerMenu = React.memo(function ContextPickerMenu({
   }, [activeTab, debouncedEmailQuery]);
 
   const filteredZones = useMemo(() => {
+    const allowed = showFinanceZone
+      ? SAAS_ZONES
+      : SAAS_ZONES.filter((z) => z.id !== "zone:finance");
     const q = contextQuery.trim().toLowerCase();
-    if (!q) return SAAS_ZONES;
-    return SAAS_ZONES.filter(
+    if (!q) return allowed;
+    return allowed.filter(
       (z) => z.label.toLowerCase().includes(q) || z.detail?.toLowerCase().includes(q)
     );
-  }, [contextQuery]);
+  }, [contextQuery, showFinanceZone]);
 
   const filteredPages = useMemo(() => {
     const q = contextQuery.trim().toLowerCase();
@@ -737,6 +744,7 @@ const ContextPickerMenu = React.memo(function ContextPickerMenu({
 
 export function AskHomeView({
   workspace,
+  visibleModules,
   onSelectView,
 }: AskHomeViewProps) {
   const [historyOpen, setHistoryOpen] = useState(true);
@@ -1055,9 +1063,14 @@ export function AskHomeView({
     return () => controller.abort();
   }, []);
 
+  const showFinanceZone = visibleModules?.invoices !== false;
   const allKnownItems = useMemo(
-    () => [...SAAS_ZONES, ...livePages, ...attachedFiles],
-    [livePages, attachedFiles]
+    () => [
+      ...(showFinanceZone ? SAAS_ZONES : SAAS_ZONES.filter((z) => z.id !== "zone:finance")),
+      ...livePages,
+      ...attachedFiles,
+    ],
+    [livePages, attachedFiles, showFinanceZone]
   );
 
   const selectedContextItems = useMemo(
@@ -1999,6 +2012,7 @@ export function AskHomeView({
                   {contextPickerOpen && (
                     <ContextPickerMenu
                       useEverything={useEverything}
+                      showFinanceZone={showFinanceZone}
                       selectedContextIds={selectedContextIds}
                       workspacePages={livePages}
                       onSelectEverything={selectEverything}

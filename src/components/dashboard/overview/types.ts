@@ -10,9 +10,55 @@ export type WidgetType =
   | "gauge"
   | "scatter"
   | "treemap"
-  | "table";
+  | "table"
+  | "revenue_calendar";
 
-export type WidgetDataSource = "live_workspace" | "custom";
+export type WidgetDataSource = "live_workspace" | "finance_live" | "custom";
+
+export interface FinanceSummaryWidgetData {
+  totalsByCurrency: Array<{
+    currency: string;
+    invoicedTotal: number;
+    openBalance: number;
+    settledVolume: number;
+    orderVolume: number;
+    payoutVolume: number;
+  }>;
+  pnlByCurrency?: Array<{
+    currency: string;
+    grossInflow: number;
+    totalOutflow: number;
+    netCashflow: number;
+    profitMarginPct: number;
+  }>;
+  mrrArr?: {
+    mrr: number;
+    arr: number;
+    activeSubscriptions: number;
+    currency: string;
+  };
+  forecast?: {
+    currency: string;
+    days30: number;
+    days60: number;
+    days90: number;
+  };
+  dailyRevenue?: Array<{
+    date: string;
+    total: number;
+    byProvider: Record<string, number>;
+  }>;
+  volumeByProvider: Array<{
+    providerId: string;
+    total: number;
+  }>;
+  counts: {
+    invoices: number;
+    transactions: number;
+    orders: number;
+    total: number;
+  };
+}
 
 export type WidgetAccent = "silver" | "emerald" | "amber" | "iris" | "rose" | "teal" | "blue";
 

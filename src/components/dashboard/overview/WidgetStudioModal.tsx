@@ -4,6 +4,7 @@ import React, { useState } from "react";
 import {
   Activity,
   BarChart3,
+  CalendarDays,
   CircleDot,
   Filter,
   Gauge,
@@ -21,6 +22,7 @@ import { WidgetChartRenderer } from "./WidgetChartRenderer";
 import {
   WIDGET_ACCENT_HEX,
   WIDGET_ACCENT_PALETTE,
+  type FinanceSummaryWidgetData,
   type MetricSnapshot,
   type OverviewCategory,
   type OverviewWidget,
@@ -38,6 +40,7 @@ interface WidgetStudioModalProps {
   overviewTabs?: { id: string; label: string }[];
   snapshots: MetricSnapshot[];
   stats: WorkspaceOverviewStats;
+  financeData?: FinanceSummaryWidgetData | null;
   onClose: () => void;
   onSave: (payload: {
     id?: string;
@@ -67,6 +70,7 @@ const CHART_TYPES: {
   { id: "scatter", label: "Scatter Plot", icon: ScatterChart },
   { id: "treemap", label: "Treemap", icon: LayoutGrid },
   { id: "table", label: "Leaderboard", icon: Table2 },
+  { id: "revenue_calendar", label: "Revenue Calendar", icon: CalendarDays },
 ];
 
 const TEAM_PRESETS: {
@@ -129,6 +133,18 @@ const TEAM_PRESETS: {
     seriesName: "Allocation",
     unit: "%",
   },
+  {
+    name: "Engineering Health",
+    title: "Engineering Pipeline & Errors",
+    subtitle: "PRs, sprint tickets, and unresolved alerts",
+    widget_type: "bar",
+    span: 2,
+    accent: "iris",
+    labels: "Open PRs, Linear Issues, Jira Tickets, Sentry Errors, Active Flags",
+    values: "8, 14, 11, 3, 9",
+    seriesName: "Items",
+    unit: "",
+  },
 ];
 
 export function WidgetStudioModal({
@@ -138,6 +154,7 @@ export function WidgetStudioModal({
   overviewTabs = [{ id: "overview", label: "Overview" }],
   snapshots,
   stats,
+  financeData,
   onClose,
   onSave,
 }: WidgetStudioModalProps) {
@@ -198,7 +215,7 @@ export function WidgetStudioModal({
     secondaryColor: secondaryColor.trim() || undefined,
     unit,
     target: Number(target) || 100,
-    metricKey: dataSource === "live_workspace" ? metricKey : undefined,
+    metricKey: dataSource === "live_workspace" || dataSource === "finance_live" ? metricKey : undefined,
     labels: parsedLabels.length > 0 ? parsedLabels : ["A", "B", "C"],
     series: [
       {
@@ -246,8 +263,14 @@ export function WidgetStudioModal({
 
   return (
     <div
+      role="dialog"
+      aria-modal="true"
+      aria-label={editingWidget ? "Customize Widget" : "Widget & Graphic Studio"}
       className="kogsync-scrim-enter fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4"
       onClick={onClose}
+      onKeyDown={(e) => {
+        if (e.key === "Escape") onClose();
+      }}
     >
       <div
         className="kogsync-tab-enter w-full max-w-4xl max-h-[90vh] overflow-y-auto rounded-2xl border border-border-strong bg-surface shadow-2xl"
@@ -335,7 +358,7 @@ export function WidgetStudioModal({
             {/* Chart Type Selector (12 types) */}
             <div>
               <label className="block text-[11px] font-medium text-fg-muted mb-1.5">
-                Graphic / Chart Type (12 available)
+                Graphic / Chart Type (13 available)
               </label>
               <div className="grid grid-cols-3 sm:grid-cols-4 gap-1.5">
                 {CHART_TYPES.map((ct) => {
@@ -399,7 +422,23 @@ export function WidgetStudioModal({
                         : "border-border-subtle bg-elevated text-fg-muted"
                     }`}
                   >
-                    Live DB
+                    Workspace
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setDataSource("finance_live");
+                      if (!metricKey.startsWith("finance_")) {
+                        setMetricKey("finance_volume_by_provider");
+                      }
+                    }}
+                    className={`flex-1 rounded-xl border px-3 py-1.5 text-xs font-medium transition cursor-pointer ${
+                      dataSource === "finance_live"
+                        ? "border-brand-primary/50 bg-brand-primary/15 text-brand-primary"
+                        : "border-border-subtle bg-elevated text-fg-muted"
+                    }`}
+                  >
+                    Live Finance
                   </button>
                   <button
                     type="button"
@@ -410,7 +449,7 @@ export function WidgetStudioModal({
                         : "border-border-subtle bg-elevated text-fg-muted"
                     }`}
                   >
-                    Custom Data
+                    Custom
                   </button>
                 </div>
               </div>
@@ -452,6 +491,25 @@ export function WidgetStudioModal({
                   <option value="live_members">Active Workspace Team Members</option>
                   <option value="live_widgets">Active Overview Widgets</option>
                   <option value="index_health">Workspace Index Health (%)</option>
+                </select>
+              </div>
+            ) : dataSource === "finance_live" ? (
+              <div>
+                <label className="block text-[11px] font-medium text-fg-muted mb-1">
+                  Live Finance Metric
+                </label>
+                <select
+                  value={metricKey}
+                  onChange={(e) => setMetricKey(e.target.value)}
+                  className="w-full rounded-xl border border-border-subtle bg-elevated px-3 py-2 text-xs text-fg-default focus:outline-none"
+                >
+                  <option value="finance_volume_by_provider">Volume by Connected Provider</option>
+                  <option value="finance_currency_totals">Invoiced vs. Settled by Currency</option>
+                  <option value="finance_pnl_cashflow">Gross vs. Net Cashflow (P&amp;L)</option>
+                  <option value="finance_mrr_arr">Recurring Revenue (MRR &amp; ARR)</option>
+                  <option value="finance_cashflow_forecast">30 / 60 / 90-Day Cashflow Forecast</option>
+                  <option value="finance_open_balance">Open Balance vs. Invoiced Total</option>
+                  <option value="finance_activity_counts">Synced Invoices, Transactions &amp; Orders</option>
                 </select>
               </div>
             ) : (
@@ -594,7 +652,11 @@ export function WidgetStudioModal({
                   Live Preview
                 </span>
                 <span className="rounded-md border border-border-subtle bg-surface px-2 py-0.5 text-[10px] text-fg-muted">
-                  {dataSource === "live_workspace" ? "Live DB" : "Custom"}
+                  {dataSource === "live_workspace"
+                    ? "Live Workspace"
+                    : dataSource === "finance_live"
+                    ? "Live Finance"
+                    : "Custom"}
                 </span>
               </div>
 
@@ -611,6 +673,7 @@ export function WidgetStudioModal({
                   widget={previewWidget}
                   snapshots={snapshots}
                   stats={stats}
+                  financeData={financeData}
                 />
               </div>
             </div>

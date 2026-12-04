@@ -35,34 +35,16 @@ export function TabTransition({
         return;
       }
 
-      const mm = gsap.matchMedia();
-      mm.add(
+      gsap.fromTo(
+        el,
+        { y: 10, opacity: 0 },
         {
-          reduce: "(prefers-reduced-motion: reduce)",
-          motion: "(prefers-reduced-motion: no-preference)",
-        },
-        (context) => {
-          const { reduce } = context.conditions as { reduce: boolean };
-          if (reduce) {
-            gsap.fromTo(
-              el,
-              { opacity: 0 },
-              { opacity: 1, duration: 0.18, ease: "power1.out", clearProps: "opacity", overwrite: "auto" }
-            );
-          } else {
-            gsap.fromTo(
-              el,
-              { y: 10, opacity: 0 },
-              {
-                y: 0,
-                opacity: 1,
-                duration,
-                ease: "expo.out",
-                clearProps: "transform,opacity",
-                overwrite: "auto",
-              }
-            );
-          }
+          y: 0,
+          opacity: 1,
+          duration,
+          ease: "expo.out",
+          clearProps: "transform,opacity",
+          overwrite: "auto",
         }
       );
     },
@@ -74,7 +56,7 @@ export function TabTransition({
       ref={containerRef}
       key={reduceMotion ? String(transitionKey) : undefined}
       className={cn(
-        reduceMotion && "transition-opacity duration-150 ease-out",
+        reduceMotion && "kogsync-fade-enter",
         className
       )}
     >

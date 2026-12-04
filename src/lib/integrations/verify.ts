@@ -330,9 +330,18 @@ export async function verifyIntegrationConnection(
         return { ok: true, displayLabel: login, externalAccountId: id };
       }
       case "gitlab": {
-        const res = await fetchJsonCheck("https://gitlab.com/api/v4/user", {
-          headers: { Authorization: `Bearer ${secretToken}` },
-        });
+        const rawHost = (config.host || "https://gitlab.com").trim();
+        let origin: string;
+        try {
+          origin = new URL(rawHost).origin;
+        } catch {
+          return { ok: false, error: "Invalid GitLab host URL" };
+        }
+        const res = await fetchJsonCheck(
+          `${origin}/api/v4/user`,
+          { headers: { Authorization: `Bearer ${secretToken}` } },
+          Boolean(config.host)
+        );
         if (!res.ok) return mapFailure("GitLab", res.status);
         const obj = asObj(res.data);
         const username = typeof obj?.username === "string" ? `@${obj.username}` : "GitLab";
@@ -395,9 +404,17 @@ export async function verifyIntegrationConnection(
       case "sentry": {
         const org = (config.orgSlug || "").trim();
         if (!org) return { ok: false, error: "Organization slug is required" };
+        const rawHost = (config.host || "https://sentry.io").trim();
+        let origin: string;
+        try {
+          origin = new URL(rawHost).origin;
+        } catch {
+          return { ok: false, error: "Invalid Sentry host URL" };
+        }
         const res = await fetchJsonCheck(
-          `https://sentry.io/api/0/organizations/${encodeURIComponent(org)}/`,
-          { headers: { Authorization: `Bearer ${secretToken}` } }
+          `${origin}/api/0/organizations/${encodeURIComponent(org)}/`,
+          { headers: { Authorization: `Bearer ${secretToken}` } },
+          Boolean(config.host)
         );
         if (!res.ok) return mapFailure("Sentry", res.status);
         const obj = asObj(res.data);
@@ -406,8 +423,14 @@ export async function verifyIntegrationConnection(
       }
       case "posthog": {
         const rawHost = (config.host || "https://us.posthog.com").trim();
+        let origin: string;
+        try {
+          origin = new URL(rawHost).origin;
+        } catch {
+          return { ok: false, error: "Invalid PostHog host URL" };
+        }
         const res = await fetchJsonCheck(
-          `${rawHost.replace(/\/$/, "")}/api/users/@me/`,
+          `${origin}/api/users/@me/`,
           { headers: { Authorization: `Bearer ${secretToken}` } },
           true
         );
@@ -478,10 +501,12 @@ export async function verifyIntegrationConnection(
         return { ok: true, displayLabel: label, externalAccountId: id };
       }
       case "paypal": {
-        const base =
-          process.env.PAYPAL_SANDBOX === "true"
-            ? "https://api-m.sandbox.paypal.com"
-            : "https://api-m.paypal.com";
+        const isSandbox =
+          config.environment?.toLowerCase() === "sandbox" ||
+          (config.environment?.toLowerCase() !== "live" && process.env.PAYPAL_SANDBOX === "true");
+        const base = isSandbox
+          ? "https://api-m.sandbox.paypal.com"
+          : "https://api-m.paypal.com";
         const res = await fetchJsonCheck(
           `${base}/v1/identity/oauth2/userinfo?schema=paypalv1.1`,
           { headers: { Authorization: `Bearer ${secretToken}` } }
@@ -495,7 +520,11 @@ export async function verifyIntegrationConnection(
         return { ok: true, displayLabel: label };
       }
       case "square": {
-        const res = await fetchJsonCheck("https://connect.squareup.com/v2/merchants/me", {
+        const sqBase =
+          config.environment?.toLowerCase() === "sandbox"
+            ? "https://connect.squareupsandbox.com"
+            : "https://connect.squareup.com";
+        const res = await fetchJsonCheck(`${sqBase}/v2/merchants/me`, {
           headers: { Authorization: `Bearer ${secretToken}` },
         });
         if (!res.ok) return mapFailure("Square", res.status);
@@ -537,10 +566,12 @@ export async function verifyIntegrationConnection(
             error: "Missing QuickBooks Company ID (realmId). Please reconnect.",
           };
         }
-        const base =
-          process.env.QUICKBOOKS_SANDBOX === "true"
-            ? "https://sandbox-quickbooks.api.intuit.com"
-            : "https://quickbooks.api.intuit.com";
+        const isQbSandbox =
+          config.environment?.toLowerCase() === "sandbox" ||
+          (config.environment?.toLowerCase() !== "live" && process.env.QUICKBOOKS_SANDBOX === "true");
+        const base = isQbSandbox
+          ? "https://sandbox-quickbooks.api.intuit.com"
+          : "https://quickbooks.api.intuit.com";
         const res = await fetchJsonCheck(
           `${base}/v3/company/${encodeURIComponent(realmId)}/companyinfo/${encodeURIComponent(realmId)}`,
           {

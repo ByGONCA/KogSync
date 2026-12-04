@@ -4,6 +4,8 @@ import React, { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { FastSpinner, ShimmerSkeleton, TabTransition, TextShimmer } from "@/components/motion";
+import { useNotifications } from "@/components/notifications/NotificationProvider";
+import { SidebarNotificationDock } from "@/components/notifications/SidebarNotificationDock";
 import {
   AlertCircle,
   ArrowLeft,
@@ -58,6 +60,7 @@ import { logoutAction } from "@/lib/auth/actions";
 import { AVATAR_PRESETS, getAvatarGradient } from "@/lib/avatar-presets";
 import { formatMicrocreditsAsCredits } from "@/lib/ai/pricing";
 import type { AiFundingMode } from "@/lib/ai/types";
+import { RolesPermissionsPanel } from "./settings/RolesPermissionsPanel";
 import {
   GRID_SIZE_PX,
   getGridOpacityMultiplier,
@@ -497,7 +500,8 @@ export function SettingsHealthView({
   onUserUpdated,
   onWorkspaceUpdated,
 }: SettingsHealthViewProps) {
-  const { theme, toggleTheme, setDensity: setAppDensity, setReduceMotion: setAppReduceMotion } = useTheme();
+  const { theme, toggleTheme, setDensity: setAppDensity, reduceMotion: appReduceMotion, setReduceMotion: setAppReduceMotion } = useTheme();
+  const { notify } = useNotifications();
   const pathname = usePathname();
   const activeSection = settingsSectionFromPath(pathname);
   const [searchQuery, setSearchQuery] = useState("");
@@ -606,7 +610,7 @@ export function SettingsHealthView({
   const [density, setDensity] = useState<"comfortable" | "compact">(
     meta.preferences?.density ?? "comfortable"
   );
-  const [reduceMotion, setReduceMotion] = useState(meta.preferences?.reduce_motion ?? false);
+  const [reduceMotion, setReduceMotion] = useState(meta.preferences?.reduce_motion ?? appReduceMotion);
   const [dateFormat, setDateFormat] = useState<"MMM D, YYYY" | "DD/MM/YYYY" | "YYYY-MM-DD">(
     meta.preferences?.date_format ?? "MMM D, YYYY"
   );
@@ -810,6 +814,7 @@ export function SettingsHealthView({
   const showToast = (msg: string) => {
     setSaveError(null);
     setSavedNotice(msg);
+    notify({ title: msg, tone: "success", durationMs: 3200 });
     setTimeout(() => setSavedNotice(null), 2500);
   };
 
@@ -1386,15 +1391,28 @@ export function SettingsHealthView({
     setIntegrationSaving(true);
     setSaveError(null);
     try {
+      const existing = workspaceIntegrations[app.id];
+      const isConfigOnlyUpdate =
+        Boolean(existing && existing.status !== "disconnected") &&
+        !integrationSecretDraft.trim() &&
+        app.authMode !== "webhook";
+
       const res = await fetch("/api/integrations", {
-        method: "POST",
+        method: isConfigOnlyUpdate ? "PATCH" : "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          providerId: app.id,
-          secret: integrationSecretDraft.trim() || undefined,
-          config: integrationConfigDraft,
-          verify: app.authMode !== "webhook",
-        }),
+        body: JSON.stringify(
+          isConfigOnlyUpdate
+            ? {
+                providerId: app.id,
+                config: integrationConfigDraft,
+              }
+            : {
+                providerId: app.id,
+                secret: integrationSecretDraft.trim() || undefined,
+                config: integrationConfigDraft,
+                verify: app.authMode !== "webhook",
+              }
+        ),
       });
       const body = (await res.json().catch(() => ({}))) as {
         integration?: WorkspaceIntegrationRecord;
@@ -1734,7 +1752,12 @@ export function SettingsHealthView({
         aria-label="Settings"
         className="hidden md:flex w-[216px] shrink-0 flex-col bg-transparent select-none"
       >
-        {renderSidebarContent()}
+        <div className="flex-1 min-h-0 flex flex-col">
+          {renderSidebarContent()}
+        </div>
+        <div className="px-2.5 pb-2">
+          <SidebarNotificationDock collapsed={false} />
+        </div>
       </aside>
 
       {/* Mobile Settings Drawer */}
@@ -3023,6 +3046,8 @@ export function SettingsHealthView({
                   </p>
                 </div>
 
+                <RolesPermissionsPanel />
+
                 <section className="space-y-2.5">
                   <h3 className="text-xs font-semibold text-fg-default">Password</h3>
                   <form
@@ -4192,6 +4217,7 @@ export function SettingsHealthView({
                               (f) => !f.required || Boolean(integrationConfigDraft[f.key]?.trim())
                             );
                             const hasRequiredSecret =
+                              connected ||
                               app.authMode === "webhook" ||
                               app.authMode === "oauth2" ||
                               Boolean(integrationSecretDraft.trim());

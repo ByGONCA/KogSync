@@ -34,9 +34,65 @@ const UpsertIntegrationSchema = z.object({
   verify: z.boolean().optional(),
 });
 
+const UpdateConfigSchema = z.object({
+  providerId: z.string().trim().min(2).max(64),
+  config: z
+    .record(z.string().min(1).max(40), z.string().trim().max(500))
+    .refine((rec) => Object.keys(rec).length <= 10, {
+      message: "Too many configuration fields",
+    }),
+});
+
 const DeleteIntegrationSchema = z.object({
   providerId: z.string().trim().min(2).max(64),
 });
+
+async function sanitizeAndValidateConfig(
+  catalogItem: NonNullable<ReturnType<typeof INTEGRATION_BY_ID.get>>,
+  rawConfig: Record<string, string> | undefined
+): Promise<{ ok: true; cleanConfig: Record<string, string> } | { ok: false; error: string }> {
+  const allowedFieldKeys = new Set((catalogItem.configFields ?? []).map((f) => f.key));
+  const cleanConfig: Record<string, string> = {};
+  for (const [k, v] of Object.entries(rawConfig ?? {})) {
+    if (allowedFieldKeys.has(k) && v.trim()) {
+      cleanConfig[k] = v.trim();
+    }
+  }
+
+  if (
+    cleanConfig.defaultVisibility &&
+    cleanConfig.defaultVisibility !== "workspace" &&
+    cleanConfig.defaultVisibility !== "owner_only"
+  ) {
+    return { ok: false, error: "Visibility must be 'workspace' or 'owner_only'" };
+  }
+
+  for (const field of catalogItem.configFields ?? []) {
+    if (field.required && !cleanConfig[field.key]?.trim()) {
+      return { ok: false, error: `${field.label} is required` };
+    }
+  }
+
+  try {
+    if (catalogItem.authMode === "webhook") {
+      await validateOutboundUrl(cleanConfig.webhookUrl ?? "", { allowHttpInDev: true });
+    } else if (
+      (catalogItem.id === "posthog" ||
+        catalogItem.id === "gitlab" ||
+        catalogItem.id === "sentry") &&
+      cleanConfig.host
+    ) {
+      await validateOutboundUrl(cleanConfig.host);
+    }
+  } catch (urlErr) {
+    return {
+      ok: false,
+      error: urlErr instanceof Error ? urlErr.message : "Invalid URL",
+    };
+  }
+
+  return { ok: true, cleanConfig };
+}
 
 function maskSecret(raw: string): string {
   if (raw.length <= 8) return "••••";
@@ -140,41 +196,11 @@ export async function POST(req: Request) {
       );
     }
 
-    const allowedFieldKeys = new Set(
-      (catalogItem.configFields ?? []).map((f) => f.key)
-    );
-    const cleanConfig: Record<string, string> = {};
-    for (const [k, v] of Object.entries(parsed.data.config ?? {})) {
-      if (allowedFieldKeys.has(k) && v.trim()) {
-        cleanConfig[k] = v.trim();
-      }
+    const cfgRes = await sanitizeAndValidateConfig(catalogItem, parsed.data.config);
+    if (!cfgRes.ok) {
+      return NextResponse.json({ error: cfgRes.error }, { status: 400 });
     }
-
-    if (catalogItem.configFields) {
-      for (const field of catalogItem.configFields) {
-        if (field.required && !cleanConfig[field.key]?.trim()) {
-          return NextResponse.json(
-            { error: `${field.label} is required` },
-            { status: 400 }
-          );
-        }
-      }
-    }
-
-    // SSRF validation for user-supplied URLs
-    try {
-      if (catalogItem.authMode === "webhook") {
-        const rawUrl = cleanConfig.webhookUrl ?? "";
-        await validateOutboundUrl(rawUrl, { allowHttpInDev: true });
-      } else if (catalogItem.id === "posthog" && cleanConfig.host) {
-        await validateOutboundUrl(cleanConfig.host);
-      }
-    } catch (urlErr) {
-      return NextResponse.json(
-        { error: urlErr instanceof Error ? urlErr.message : "Invalid URL" },
-        { status: 400 }
-      );
-    }
+    const cleanConfig = cfgRes.cleanConfig;
 
     let plainSecret = parsed.data.secret?.trim() ?? "";
     let generatedSecret: string | undefined;
@@ -387,6 +413,93 @@ export async function DELETE(req: Request) {
     return NextResponse.json({ ok: true, providerRevoked });
   } catch (err) {
     logger.error("Unexpected error in DELETE /api/integrations", {
+      error: err instanceof Error ? err.message : String(err),
+    });
+    return NextResponse.json({ error: "Internal server error" }, { status: 500 });
+  }
+}
+
+export async function PATCH(req: Request) {
+  try {
+    if (!verifySameOrigin(req)) {
+      return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+    }
+
+    const { workspace, membership, error: wsError } = await getCurrentUserWorkspace();
+    if (!workspace || !membership) {
+      return NextResponse.json(
+        { error: wsError === "Unauthorized" ? "Unauthorized" : "Workspace not found" },
+        { status: wsError === "Unauthorized" ? 401 : 404 }
+      );
+    }
+
+    if (membership.role !== "owner") {
+      return NextResponse.json(
+        { error: "Only workspace owners can update integration configuration" },
+        { status: 403 }
+      );
+    }
+
+    const rate = await checkDistributedRateLimit(
+      `integrations-write:${workspace.id}`,
+      30,
+      15 * 60 * 1000
+    );
+    if (!rate.allowed) {
+      return NextResponse.json(
+        { error: `Too many requests. Try again in ${rate.retryAfterSeconds}s.` },
+        { status: 429, headers: { "Retry-After": String(rate.retryAfterSeconds) } }
+      );
+    }
+
+    const body = await req.json().catch(() => null);
+    const parsed = UpdateConfigSchema.safeParse(body);
+    if (!parsed.success) {
+      return NextResponse.json(
+        { error: parsed.error.issues[0]?.message || "Invalid configuration payload" },
+        { status: 400 }
+      );
+    }
+
+    const catalogItem = INTEGRATION_BY_ID.get(parsed.data.providerId);
+    if (!catalogItem || catalogItem.isAiProvider) {
+      return NextResponse.json({ error: "Unsupported integration provider" }, { status: 400 });
+    }
+
+    const cfgRes = await sanitizeAndValidateConfig(catalogItem, parsed.data.config);
+    if (!cfgRes.ok) {
+      return NextResponse.json({ error: cfgRes.error }, { status: 400 });
+    }
+
+    const supabase = await createClient();
+    const { data: updated, error: updateErr } = await supabase
+      .from("workspace_integrations")
+      .update({
+        config: cfgRes.cleanConfig,
+        updated_by: membership.user_id,
+        updated_at: new Date().toISOString(),
+      })
+      .eq("workspace_id", workspace.id)
+      .eq("provider_id", catalogItem.id)
+      .select(
+        "id, provider_id, auth_type, status, display_label, external_account_id, scopes, token_hint, config, token_expires_at, last_verified_at, last_error, sync_status, last_synced_at, last_sync_error, synced_item_count, updated_at"
+      )
+      .maybeSingle();
+
+    if (updateErr) {
+      logger.error("Failed to update integration config", {
+        error: updateErr.message,
+        providerId: catalogItem.id,
+      });
+      return NextResponse.json({ error: "Failed to save configuration" }, { status: 500 });
+    }
+    if (!updated) {
+      return NextResponse.json({ error: "Integration is not connected" }, { status: 404 });
+    }
+
+    return NextResponse.json({ integration: updated });
+  } catch (err) {
+    logger.error("Unexpected error in PATCH /api/integrations", {
       error: err instanceof Error ? err.message : String(err),
     });
     return NextResponse.json({ error: "Internal server error" }, { status: 500 });

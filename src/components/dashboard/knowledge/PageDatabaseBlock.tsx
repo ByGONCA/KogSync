@@ -17,6 +17,10 @@ import type {
   KnowledgeDatabaseRecord,
   KnowledgeDatabaseRowRecord,
 } from "@/lib/knowledge/stage3";
+import {
+  EngineeringContextDrawer,
+  type EngineeringIntegrationItem,
+} from "@/components/dashboard/integrations/EngineeringContextDrawer";
 
 const OPTION_CLASS = "bg-surface text-fg-default";
 const FOCUS_RING_CLASS =
@@ -40,6 +44,7 @@ export function PageDatabaseBlock({
   const [loading, setLoading] = useState(Boolean(databaseId));
   const [creatingDb, setCreatingDb] = useState(false);
   const [addingRow, setAddingRow] = useState(false);
+  const [engineeringOpen, setEngineeringOpen] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const rowsRef = useRef(rows);
@@ -119,6 +124,31 @@ export function PageDatabaseBlock({
     } finally {
       setCreatingDb(false);
     }
+  };
+
+  const handleImportEngineeringRow = async (item: EngineeringIntegrationItem) => {
+    if (!db) return;
+    const cells: Record<string, string | number | boolean | null> = {
+      title: item.title.slice(0, 200),
+      status: item.provider_id === "sentry" ? "In Progress" : "Not Started",
+      priority: item.provider_id === "sentry" ? "High" : "Medium",
+      done: false,
+      source: item.provider_id,
+      url: item.source_url ?? "",
+    };
+    const res = await fetch(`/api/knowledge/databases/${db.id}/rows`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        cells,
+        position: rowsRef.current.length,
+      }),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok || !data.row) {
+      throw new Error(data.error || "Failed to import row");
+    }
+    setRows((prev) => [...prev, data.row as KnowledgeDatabaseRowRecord]);
   };
 
   const handleAddRow = async () => {
@@ -363,6 +393,14 @@ export function PageDatabaseBlock({
           <Button
             size="sm"
             variant="secondary"
+            onClick={() => setEngineeringOpen(true)}
+            className="h-7 gap-1 px-2.5 text-xs"
+          >
+            Import Engineering
+          </Button>
+          <Button
+            size="sm"
+            variant="secondary"
             disabled={addingRow}
             onClick={() => void handleAddRow()}
             className="h-7 gap-1 px-2.5 text-xs"
@@ -372,6 +410,15 @@ export function PageDatabaseBlock({
           </Button>
         </div>
       </div>
+
+      <EngineeringContextDrawer
+        open={engineeringOpen}
+        onClose={() => setEngineeringOpen(false)}
+        title="Import Engineering Item to Database"
+        subtitle="Add a synced GitHub, GitLab, Linear, Jira, Figma, Sentry, or PostHog item as a structured row."
+        actionLabel="Add to Database"
+        onAction={handleImportEngineeringRow}
+      />
 
       {error && (
         <div

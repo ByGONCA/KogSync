@@ -18,6 +18,7 @@ import { ScrollReveal, ShimmerSkeleton } from "@/components/motion";
 import { WidgetChartRenderer } from "./overview/WidgetChartRenderer";
 import { WidgetStudioModal } from "./overview/WidgetStudioModal";
 import type {
+  FinanceSummaryWidgetData,
   MetricSnapshot,
   OverviewPayload,
   OverviewRange,
@@ -71,6 +72,20 @@ export function AnalyticsView({
   const [fetchError, setFetchError] = useState<string | null>(null);
   const [studioOpen, setStudioOpen] = useState(false);
   const [editingWidget, setEditingWidget] = useState<OverviewWidget | null>(null);
+  const [financeData, setFinanceData] = useState<FinanceSummaryWidgetData | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    fetch("/api/finance/summary", { cache: "no-store" })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data) => {
+        if (active && data) setFinanceData(data);
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [refreshTick]);
 
   const activeCategory = String(activeSubTab || "overview");
   const activeCategoryLabel =
@@ -405,6 +420,7 @@ export function AnalyticsView({
                 snapshots={snapshots}
                 stats={stats}
                 rangeOverride={range}
+                financeData={financeData}
               />
             </div>
             </ScrollReveal>
@@ -421,6 +437,7 @@ export function AnalyticsView({
           overviewTabs={overviewTabs}
           snapshots={snapshots}
           stats={stats}
+          financeData={financeData}
           onClose={() => {
             setStudioOpen(false);
             setEditingWidget(null);

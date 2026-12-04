@@ -382,6 +382,19 @@ export const INTEGRATION_CATALOG: IntegrationCatalogItem[] = [
     scopes: ["read:user"],
     keyLabel: "Personal Access Token",
     keyPlaceholder: "github_pat_... or ghp_...",
+    configFields: [
+      {
+        key: "repos",
+        label: "Repositories (optional)",
+        placeholder: "owner/repo, owner/repo-2",
+      },
+      {
+        key: "defaultVisibility",
+        label: "Visibility (workspace or owner_only)",
+        placeholder: "owner_only",
+        defaultValue: "owner_only",
+      },
+    ],
   },
   {
     id: "gitlab",
@@ -395,6 +408,20 @@ export const INTEGRATION_CATALOG: IntegrationCatalogItem[] = [
     scopes: ["read_user", "read_api"],
     keyLabel: "Personal Access Token",
     keyPlaceholder: "glpat-...",
+    configFields: [
+      {
+        key: "host",
+        label: "GitLab Host (optional)",
+        placeholder: "https://gitlab.com",
+        defaultValue: "https://gitlab.com",
+      },
+      {
+        key: "defaultVisibility",
+        label: "Visibility (workspace or owner_only)",
+        placeholder: "workspace",
+        defaultValue: "workspace",
+      },
+    ],
   },
   {
     id: "linear",
@@ -409,6 +436,19 @@ export const INTEGRATION_CATALOG: IntegrationCatalogItem[] = [
     scopes: ["read"],
     keyLabel: "Personal API Key",
     keyPlaceholder: "lin_api_...",
+    configFields: [
+      {
+        key: "teamKeys",
+        label: "Team Keys (optional)",
+        placeholder: "ENG, PROD",
+      },
+      {
+        key: "defaultVisibility",
+        label: "Visibility (workspace or owner_only)",
+        placeholder: "workspace",
+        defaultValue: "workspace",
+      },
+    ],
   },
   {
     id: "jira",
@@ -420,6 +460,19 @@ export const INTEGRATION_CATALOG: IntegrationCatalogItem[] = [
     logoSrc: "/Logos/jira.svg",
     authMode: "oauth2",
     scopes: ["read:jira-work", "read:jira-user", "offline_access"],
+    configFields: [
+      {
+        key: "projectKeys",
+        label: "Project Keys (optional)",
+        placeholder: "KOG, CORE",
+      },
+      {
+        key: "defaultVisibility",
+        label: "Visibility (workspace or owner_only)",
+        placeholder: "workspace",
+        defaultValue: "workspace",
+      },
+    ],
   },
   {
     id: "figma",
@@ -433,6 +486,24 @@ export const INTEGRATION_CATALOG: IntegrationCatalogItem[] = [
     scopes: ["file_read"],
     keyLabel: "Personal Access Token",
     keyPlaceholder: "figd_...",
+    configFields: [
+      {
+        key: "fileKeys",
+        label: "Figma File Keys (optional)",
+        placeholder: "abc123XYZ, def456UVW",
+      },
+      {
+        key: "teamId",
+        label: "Team ID (optional)",
+        placeholder: "1234567890",
+      },
+      {
+        key: "defaultVisibility",
+        label: "Visibility (workspace or owner_only)",
+        placeholder: "workspace",
+        defaultValue: "workspace",
+      },
+    ],
   },
   {
     id: "sentry",
@@ -452,6 +523,23 @@ export const INTEGRATION_CATALOG: IntegrationCatalogItem[] = [
         label: "Organization Slug",
         placeholder: "my-org",
         required: true,
+      },
+      {
+        key: "host",
+        label: "Sentry Host (optional)",
+        placeholder: "https://sentry.io",
+        defaultValue: "https://sentry.io",
+      },
+      {
+        key: "projectSlug",
+        label: "Project Slug (optional)",
+        placeholder: "web-app",
+      },
+      {
+        key: "defaultVisibility",
+        label: "Visibility (workspace or owner_only)",
+        placeholder: "workspace",
+        defaultValue: "workspace",
       },
     ],
   },
@@ -473,6 +561,17 @@ export const INTEGRATION_CATALOG: IntegrationCatalogItem[] = [
         placeholder: "https://us.posthog.com",
         defaultValue: "https://us.posthog.com",
         required: true,
+      },
+      {
+        key: "projectId",
+        label: "Project ID (optional)",
+        placeholder: "12345",
+      },
+      {
+        key: "defaultVisibility",
+        label: "Visibility (workspace or owner_only)",
+        placeholder: "workspace",
+        defaultValue: "workspace",
       },
     ],
   },
@@ -548,7 +647,20 @@ export const INTEGRATION_CATALOG: IntegrationCatalogItem[] = [
       "Connect PayPal via OAuth 2.0 to surface merchant settlement and invoice activity.",
     logoSrc: "/Logos/paypal.svg",
     authMode: "oauth2",
-    scopes: ["openid", "email"],
+    scopes: [
+      "openid",
+      "email",
+      "https://uri.paypal.com/services/reporting/search/read",
+      "https://uri.paypal.com/services/invoicing",
+    ],
+    configFields: [
+      {
+        key: "environment",
+        label: "Environment (live or sandbox)",
+        placeholder: "live",
+        defaultValue: "live",
+      },
+    ],
   },
   {
     id: "square",
@@ -560,9 +672,17 @@ export const INTEGRATION_CATALOG: IntegrationCatalogItem[] = [
     logoSrc: "/Logos/square.svg",
     darkInvert: true,
     authMode: "oauth2_or_key",
-    scopes: ["MERCHANT_PROFILE_READ", "PAYMENTS_READ"],
+    scopes: ["MERCHANT_PROFILE_READ", "PAYMENTS_READ", "ORDERS_READ", "INVOICES_READ"],
     keyLabel: "Access Token",
     keyPlaceholder: "EAAAl...",
+    configFields: [
+      {
+        key: "environment",
+        label: "Environment (live or sandbox)",
+        placeholder: "live",
+        defaultValue: "live",
+      },
+    ],
   },
 
   // ── E-commerce (1) ──────────────────────────────────────────────────────
@@ -575,7 +695,7 @@ export const INTEGRATION_CATALOG: IntegrationCatalogItem[] = [
       "Connect your Shopify store via OAuth 2.0 using your *.myshopify.com domain.",
     logoSrc: "/Logos/shopify.svg",
     authMode: "oauth2",
-    scopes: ["read_orders", "read_products"],
+    scopes: ["read_orders", "read_products", "read_customers"],
     configFields: [
       {
         key: "shopDomain",
@@ -597,6 +717,14 @@ export const INTEGRATION_CATALOG: IntegrationCatalogItem[] = [
     logoSrc: "/Logos/quickbooks.svg",
     authMode: "oauth2",
     scopes: ["com.intuit.quickbooks.accounting"],
+    configFields: [
+      {
+        key: "environment",
+        label: "Environment (live or sandbox)",
+        placeholder: "live",
+        defaultValue: "live",
+      },
+    ],
   },
   {
     id: "xero",
@@ -611,6 +739,8 @@ export const INTEGRATION_CATALOG: IntegrationCatalogItem[] = [
       "offline_access",
       "accounting.transactions.read",
       "accounting.settings.read",
+      "accounting.contacts.read",
+      "accounting.reports.read",
     ],
   },
 

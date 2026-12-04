@@ -1,34 +1,89 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { createClient } from "@/lib/supabase/server";
-import { getCurrentUserWorkspace } from "@/lib/workspace";
 import { logger } from "@/lib/logger";
+import { checkDistributedRateLimit } from "@/lib/security";
+import {
+  canAccessTarget,
+  FINANCE_PROVIDER_IDS,
+  getWorkspaceAccessContext,
+} from "@/lib/rbac";
 
 const ItemsQuerySchema = z.object({
   providerId: z.string().trim().min(2).max(64).optional(),
+  resourceType: z
+    .enum([
+      "email_thread",
+      "calendar_event",
+      "meeting",
+      "chat_message",
+      "document",
+      "spreadsheet",
+      "issue",
+      "pull_request",
+      "task",
+      "design",
+      "analytics",
+      "transaction",
+      "order",
+      "invoice",
+      "webhook_event",
+    ])
+    .optional(),
+  category: z.enum(["finance"]).optional(),
   q: z.string().trim().max(120).optional(),
   limit: z.coerce.number().int().min(1).max(50).default(25),
 });
 
 export async function GET(req: Request) {
   try {
-    const { workspace, membership, error: wsError } = await getCurrentUserWorkspace();
-    if (!workspace || !membership) {
+    const access = await getWorkspaceAccessContext();
+    if (!access.workspace || !access.membership) {
       return NextResponse.json(
-        { error: wsError === "Unauthorized" ? "Unauthorized" : "Workspace not found" },
-        { status: wsError === "Unauthorized" ? 401 : 404 }
+        { error: access.error === "Unauthorized" ? "Unauthorized" : "Workspace not found" },
+        { status: access.error === "Unauthorized" ? 401 : 404 }
+      );
+    }
+    const { workspace, membership } = access;
+
+    const rate = await checkDistributedRateLimit(
+      `integrations-items:${workspace.id}:${membership.user_id}`,
+      60,
+      60 * 1000
+    );
+    if (!rate.allowed) {
+      return NextResponse.json(
+        { error: `Too many requests. Try again in ${rate.retryAfterSeconds}s.` },
+        { status: 429, headers: { "Retry-After": String(rate.retryAfterSeconds) } }
       );
     }
 
     const url = new URL(req.url);
     const parsed = ItemsQuerySchema.safeParse({
       providerId: url.searchParams.get("providerId") ?? undefined,
+      resourceType: url.searchParams.get("resourceType") ?? undefined,
+      category: url.searchParams.get("category") ?? undefined,
       q: url.searchParams.get("q") ?? undefined,
       limit: url.searchParams.get("limit") ?? 25,
     });
 
     if (!parsed.success) {
       return NextResponse.json({ error: "Invalid query parameters" }, { status: 400 });
+    }
+
+    const financeSet = new Set<string>(FINANCE_PROVIDER_IDS);
+    const financeResourceTypes = new Set(["invoice", "transaction", "order"]);
+    const canAccessInvoicesModule = canAccessTarget(access, "module", "invoices");
+    const isExplicitFinanceQuery =
+      parsed.data.category === "finance" ||
+      (parsed.data.providerId ? financeSet.has(parsed.data.providerId) : false) ||
+      (parsed.data.resourceType ? financeResourceTypes.has(parsed.data.resourceType) : false);
+
+    if (isExplicitFinanceQuery && !canAccessInvoicesModule) {
+      return NextResponse.json(
+        { error: "You do not have permission to view Finance & Invoices" },
+        { status: 403 }
+      );
     }
 
     const supabase = await createClient();
@@ -43,7 +98,13 @@ export async function GET(req: Request) {
       return NextResponse.json({ error: "Failed to load integration items" }, { status: 500 });
     }
 
-    const connectedProviderIds = (connectedRows ?? []).map((r) => r.provider_id);
+    const connectedProviderIds = (connectedRows ?? [])
+      .map((r) => r.provider_id)
+      .filter((id) => {
+        if (parsed.data.category === "finance") return financeSet.has(id);
+        if (!canAccessInvoicesModule && financeSet.has(id)) return false;
+        return true;
+      });
     if (connectedProviderIds.length === 0) {
       return NextResponse.json({ items: [] });
     }
@@ -54,7 +115,7 @@ export async function GET(req: Request) {
     let query = supabase
       .from("workspace_integration_items")
       .select(
-        "id, provider_id, external_id, resource_type, title, excerpt, source_url, author_or_sender, occurred_at, visibility, updated_at"
+        "id, provider_id, external_id, resource_type, title, excerpt, source_url, author_or_sender, occurred_at, metadata, visibility, updated_at"
       )
       .eq("workspace_id", workspace.id)
       .in("provider_id", connectedProviderIds)
@@ -63,6 +124,10 @@ export async function GET(req: Request) {
 
     if (parsed.data.providerId) {
       query = query.eq("provider_id", parsed.data.providerId);
+    }
+
+    if (parsed.data.resourceType) {
+      query = query.eq("resource_type", parsed.data.resourceType);
     }
 
     if (membership.role !== "owner") {
@@ -86,7 +151,14 @@ export async function GET(req: Request) {
       return NextResponse.json({ error: "Failed to load integration items" }, { status: 500 });
     }
 
-    let items = data ?? [];
+    let items = (data ?? []).filter((item) => {
+      if (!financeSet.has(item.provider_id)) return true;
+      if (!canAccessInvoicesModule) return false;
+      if (item.resource_type === "invoice") return canAccessTarget(access, "finance_tab", "invoices");
+      if (item.resource_type === "transaction") return canAccessTarget(access, "finance_tab", "transactions");
+      if (item.resource_type === "order") return canAccessTarget(access, "finance_tab", "orders");
+      return true;
+    });
     if (parsed.data.q && !usedDbFilter) {
       const needle = parsed.data.q.toLowerCase();
       items = items
