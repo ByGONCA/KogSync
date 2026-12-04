@@ -28,6 +28,7 @@ import {
   ShimmerSkeleton,
   TabTransition,
 } from "@/components/motion";
+import { useNotifications } from "@/components/notifications/NotificationProvider";
 import {
   TASK_PRIORITIES,
   TASK_STATUSES,
@@ -101,10 +102,19 @@ function formatDueDate(iso: string | null): string | null {
 }
 
 export function TasksView() {
+  const { notify } = useNotifications();
   const [tasks, setTasks] = useState<WorkspaceTask[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [errorSource, setErrorSource] = useState<"fetch" | "mutate" | null>(null);
+
+  useEffect(() => {
+    if (error && errorSource === "mutate") {
+      notify({ title: error, tone: "error" });
+      setError(null);
+      setErrorSource(null);
+    }
+  }, [error, errorSource, notify]);
   const [searchQuery, setSearchQuery] = useState("");
   const [statusFilter, setStatusFilter] = useState<TaskStatus | "all">("all");
   const [priorityFilter, setPriorityFilter] = useState<TaskPriority | "all">("all");
@@ -554,7 +564,7 @@ export function TasksView() {
         </div>
       </div>
 
-      {error && (
+      {error && errorSource === "fetch" && (
         <div
           role="alert"
           className="flex items-center justify-between gap-3 rounded-lg border border-status-error/30 bg-status-error/10 px-3.5 py-2.5 text-xs text-status-error"

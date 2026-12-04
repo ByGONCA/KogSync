@@ -2,7 +2,10 @@ import { describe, it, expect, vi } from "vitest";
 import React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { INITIAL_INBOX_ITEMS } from "@/components/dashboard/InboxView";
-import { NotificationProvider } from "@/components/notifications/NotificationProvider";
+import {
+  NotificationProvider,
+  ToastToneIcon,
+} from "@/components/notifications/NotificationProvider";
 import { SidebarNotificationDock } from "@/components/notifications/SidebarNotificationDock";
 
 describe("SidebarNotificationDock & NotificationProvider", () => {
@@ -34,5 +37,17 @@ describe("SidebarNotificationDock & NotificationProvider", () => {
 
     expect(html).toContain('aria-label="Notifications (2)"');
     expect(html).toContain(">2<");
+  });
+
+  it("renders semantic tone icons for success, error, warning, and info alerts", () => {
+    const successHtml = renderToStaticMarkup(<ToastToneIcon tone="success" />);
+    const errorHtml = renderToStaticMarkup(<ToastToneIcon tone="error" />);
+    const warningHtml = renderToStaticMarkup(<ToastToneIcon tone="warning" />);
+    const infoHtml = renderToStaticMarkup(<ToastToneIcon tone="info" />);
+
+    expect(successHtml).toContain("text-emerald-500");
+    expect(errorHtml).toContain("text-rose-500");
+    expect(warningHtml).toContain("text-amber-500");
+    expect(infoHtml).toContain("text-fg-muted");
   });
 });

@@ -681,8 +681,12 @@ export function SettingsHealthView({
   const [workspaceName, setWorkspaceName] = useState(workspace?.name || "Personal Workspace");
   const [saving, setSaving] = useState(false);
   const [profileSaving, setProfileSaving] = useState(false);
-  const [savedNotice, setSavedNotice] = useState<string | null>(null);
-  const [saveError, setSaveError] = useState<string | null>(null);
+  const setSavedNotice = (msg: string | null) => {
+    if (msg) notify({ title: msg, tone: "success" });
+  };
+  const setSaveError = (msg: string | null) => {
+    if (msg) notify({ title: msg, tone: "error" });
+  };
   const [copiedSlug, setCopiedSlug] = useState(false);
   const [deleteConfirmText, setDeleteConfirmText] = useState("");
   const [deleteNotice, setDeleteNotice] = useState<string | null>(null);
@@ -812,10 +816,7 @@ export function SettingsHealthView({
   }, [searchQuery]);
 
   const showToast = (msg: string) => {
-    setSaveError(null);
-    setSavedNotice(msg);
     notify({ title: msg, tone: "success", durationMs: 3200 });
-    setTimeout(() => setSavedNotice(null), 2500);
   };
 
   const appendAudit = (
@@ -1830,18 +1831,6 @@ export function SettingsHealthView({
             {workspaceError && (
               <div className="rounded-xl border border-amber-500/30 bg-amber-500/10 p-4 text-xs text-amber-400">
                 <strong>Workspace Notice:</strong> {workspaceError}
-              </div>
-            )}
-
-            {(savedNotice || saveError) && (
-              <div
-                className={`rounded-xl border px-4 py-2.5 text-xs font-medium ${
-                  saveError
-                    ? "border-rose-500/30 bg-rose-500/10 text-rose-400"
-                    : "border-emerald-500/30 bg-emerald-500/10 text-emerald-400"
-                }`}
-              >
-                {saveError ?? savedNotice}
               </div>
             )}
 

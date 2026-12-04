@@ -4,6 +4,7 @@ import React, { useCallback, useEffect, useState } from "react";
 import { Eye, Lock, Plus, Shield, Trash2, Users } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { ShimmerSkeleton } from "@/components/motion";
+import { useNotifications } from "@/components/notifications/NotificationProvider";
 import {
   FINANCE_PROVIDER_IDS,
   FINANCE_TAB_TARGETS,
@@ -63,8 +64,11 @@ export function RolesPermissionsPanel() {
 
   const [selectedRoleId, setSelectedRoleId] = useState<string | null>(null);
   const [newRoleName, setNewRoleName] = useState("");
+  const { notify } = useNotifications();
   const [saving, setSaving] = useState(false);
-  const [statusMsg, setStatusMsg] = useState<string | null>(null);
+  const setStatusMsg = (msg: string | null) => {
+    if (msg) notify({ title: msg, tone: "error" });
+  };
 
   const loadAll = useCallback(async () => {
     setLoading(true);
@@ -254,12 +258,6 @@ export function RolesPermissionsPanel() {
           </button>
         </div>
       </div>
-
-      {statusMsg && (
-        <p className="text-xs text-rose-400 bg-rose-500/10 border border-rose-500/20 rounded-xl px-3 py-2">
-          {statusMsg}
-        </p>
-      )}
 
       {tab === "roles" ? (
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">

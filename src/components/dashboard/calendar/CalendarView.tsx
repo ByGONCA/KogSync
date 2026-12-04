@@ -27,6 +27,7 @@ import {
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { useTheme } from "@/components/theme/ThemeProvider";
+import { useNotifications } from "@/components/notifications/NotificationProvider";
 import { safeHttpUrl } from "@/lib/url";
 import {
   IndeterminateBar,
@@ -171,8 +172,14 @@ export function CalendarView({ workingSchedule }: CalendarViewProps) {
 
   const [items, setItems] = useState<UnifiedCalendarItem[]>([]);
   const [loading, setLoading] = useState(true);
+  const { notify } = useNotifications();
   const [refreshing, setRefreshing] = useState(false);
-  const [banner, setBanner] = useState<{ kind: "success" | "error"; text: string } | null>(null);
+  const setBanner = useCallback(
+    (b: { kind: "success" | "error"; text: string } | null) => {
+      if (b) notify({ title: b.text, tone: b.kind });
+    },
+    [notify]
+  );
 
   const [selectedItem, setSelectedItem] = useState<UnifiedCalendarItem | null>(null);
   const [askMenuOpen, setAskMenuOpen] = useState(false);
@@ -782,33 +789,6 @@ export function CalendarView({ workingSchedule }: CalendarViewProps) {
           </Button>
         </div>
       </div>
-
-      {/* Feedback Banner */}
-      {banner && (
-        <div
-          className={`flex items-center justify-between gap-3 rounded-xl border px-3.5 py-2.5 text-xs ${
-            banner.kind === "success"
-              ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300"
-              : "border-rose-500/30 bg-rose-500/10 text-rose-700 dark:text-rose-300"
-          }`}
-        >
-          <span className="flex items-center gap-2">
-            {banner.kind === "success" ? (
-              <CheckCircle2 className="h-4 w-4 shrink-0" />
-            ) : (
-              <AlertCircle className="h-4 w-4 shrink-0" />
-            )}
-            {banner.text}
-          </span>
-          <button
-            type="button"
-            onClick={() => setBanner(null)}
-            className="opacity-70 hover:opacity-100 cursor-pointer"
-          >
-            <X className="h-3.5 w-3.5" />
-          </button>
-        </div>
-      )}
 
       {/* Main 2-Column Architecture: Calendar Grid + Collapsible Right Sidebar */}
       <div

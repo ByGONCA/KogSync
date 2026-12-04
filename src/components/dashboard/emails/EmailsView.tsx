@@ -2,6 +2,7 @@
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
+import { useNotifications } from "@/components/notifications/NotificationProvider";
 import {
   AlarmClock,
   AlertCircle,
@@ -367,9 +368,13 @@ export function EmailsView() {
 
   const [loading, setLoading] = useState(true);
   const [loadingMore, setLoadingMore] = useState(false);
+  const { notify } = useNotifications();
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
-  const [bannerMsg, setBannerMsg] = useState<{ kind: "success" | "error"; text: string } | null>(
-    null
+  const setBannerMsg = useCallback(
+    (b: { kind: "success" | "error"; text: string } | null) => {
+      if (b) notify({ title: b.text, tone: b.kind });
+    },
+    [notify]
   );
 
   // Selected thread in right pane + stacked message accordion state
@@ -1078,36 +1083,6 @@ export function EmailsView() {
           )}
         </div>
       </div>
-
-      {/* Feedback Banner */}
-      {bannerMsg && (
-        <div
-          role="status"
-          aria-live="polite"
-          className={`flex items-center justify-between gap-3 border-b px-4 py-2 text-xs md:px-6 ${
-            bannerMsg.kind === "success"
-              ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300"
-              : "border-rose-500/30 bg-rose-500/10 text-rose-700 dark:text-rose-300"
-          }`}
-        >
-          <div className="flex items-center gap-2">
-            {bannerMsg.kind === "success" ? (
-              <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />
-            ) : (
-              <AlertCircle className="h-3.5 w-3.5 shrink-0" />
-            )}
-            <span>{bannerMsg.text}</span>
-          </div>
-          <button
-            type="button"
-            aria-label="Dismiss notification"
-            onClick={() => setBannerMsg(null)}
-            className="text-current/70 hover:text-current cursor-pointer"
-          >
-            <X className="h-3.5 w-3.5" />
-          </button>
-        </div>
-      )}
 
       {/* Split Pane Workspace */}
       <div className="grid flex-1 min-h-0 grid-cols-1 lg:grid-cols-[360px_1fr]">

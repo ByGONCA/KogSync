@@ -150,17 +150,35 @@ function DeckCard({
 
   const zIndexClass = depth === 0 ? "z-30" : depth === 1 ? "z-20" : "z-10";
   const positionClass = isFront ? "relative" : "absolute inset-x-0 top-0";
+  const toneBorderClass =
+    entry.kind === "toast"
+      ? entry.toast.tone === "error"
+        ? "border-rose-500/40"
+        : entry.toast.tone === "warning"
+          ? "border-amber-500/40"
+          : entry.toast.tone === "success"
+            ? "border-emerald-500/35"
+            : "border-border-subtle"
+      : "border-border-subtle";
   const cardSurfaceClass =
-    "rounded-2xl border border-border-subtle bg-[#f8f9fb] dark:bg-[#14161b] shadow-[0_12px_28px_-12px_rgba(0,0,0,0.55),inset_0_1px_0_rgba(255,255,255,0.06)]";
+    `rounded-2xl border ${toneBorderClass} bg-[#f8f9fb] dark:bg-[#14161b] shadow-[0_12px_28px_-12px_rgba(0,0,0,0.55),inset_0_1px_0_rgba(255,255,255,0.06)]`;
 
   if (entry.kind === "toast") {
     const { toast } = entry;
+    const barToneClass =
+      toast.tone === "error"
+        ? "bg-rose-500/80"
+        : toast.tone === "warning"
+          ? "bg-amber-500/80"
+          : toast.tone === "success"
+            ? "bg-emerald-500/80"
+            : "bg-fg-default/55";
 
     return (
       <div
         ref={cardRef}
-        role="status"
-        aria-live="polite"
+        role={toast.tone === "error" ? "alert" : "status"}
+        aria-live={toast.tone === "error" ? "assertive" : "polite"}
         style={stackStyle}
         className={`${positionClass} ${zIndexClass} ${cardSurfaceClass} overflow-hidden p-3`}
       >
@@ -192,7 +210,7 @@ function DeckCard({
         {isFront && (
           <div
             ref={barRef}
-            className="absolute bottom-0 left-0 right-0 h-0.5 origin-left bg-fg-default/55"
+            className={`absolute bottom-0 left-0 right-0 h-0.5 origin-left ${barToneClass}`}
           />
         )}
       </div>
@@ -325,7 +343,7 @@ export function SidebarNotificationDock({ collapsed }: SidebarNotificationDockPr
             {totalBadge}
           </span>
         </button>
-        {collapsedOpen && (
+        {(collapsedOpen || toasts.length > 0) && (
           <div
             onMouseEnter={() => setDeckHovered(true)}
             onMouseLeave={() => setDeckHovered(false)}

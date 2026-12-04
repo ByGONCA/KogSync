@@ -10,6 +10,7 @@ import React, {
 } from "react";
 import {
   AlertCircle,
+  AlertTriangle,
   ArrowUpRight,
   Check,
   CheckCircle2,
@@ -26,7 +27,7 @@ import { useTheme } from "@/components/theme/ThemeProvider";
 import { gsap } from "@/components/motion";
 import type { InboxItem } from "@/components/dashboard/InboxView";
 
-export type ToastTone = "success" | "error" | "info";
+export type ToastTone = "success" | "error" | "warning" | "info";
 
 export interface ToastNotification {
   id: string;
@@ -136,19 +137,34 @@ export function NotificationProvider({
     [scheduleTimer]
   );
 
+  const lastToastRef = useRef<{ key: string; at: number; id: string } | null>(null);
+
   const notify = useCallback(
-    ({ title, message, tone = "success", durationMs = 3400 }: NotifyInput) => {
-      const id = `toast-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+    ({ title, message, tone = "success", durationMs }: NotifyInput) => {
+      const resolvedDuration =
+        durationMs ?? (tone === "error" || tone === "warning" ? 5000 : 3400);
+      const dedupeKey = `${tone}:${title}:${message ?? ""}`;
+      const now = Date.now();
+      if (
+        lastToastRef.current &&
+        lastToastRef.current.key === dedupeKey &&
+        now - lastToastRef.current.at < 800
+      ) {
+        return lastToastRef.current.id;
+      }
+
+      const id = `toast-${now}-${Math.random().toString(36).slice(2, 7)}`;
+      lastToastRef.current = { key: dedupeKey, at: now, id };
       const next: ToastNotification = {
         id,
         title,
         message,
         tone,
-        durationMs,
-        createdAt: Date.now(),
+        durationMs: resolvedDuration,
+        createdAt: now,
       };
       setToasts((prev) => [...prev.slice(-3), next]);
-      scheduleTimer(id, durationMs);
+      scheduleTimer(id, resolvedDuration);
       return id;
     },
     [scheduleTimer]
@@ -284,6 +300,50 @@ export function NotificationProvider({
       }}
     >
       {children}
+
+      {/* Mobile-only floating toast fallback (desktop uses SidebarNotificationDock) */}
+      {toasts.length > 0 && (
+        <div
+          aria-live="polite"
+          className="md:hidden fixed bottom-3 left-3 right-3 z-50 flex flex-col gap-2 pointer-events-none"
+        >
+          {toasts.slice(-2).map((toast) => (
+            <div
+              key={toast.id}
+              role="status"
+              className={`pointer-events-auto flex items-start gap-2.5 rounded-2xl border bg-[#f8f9fb] dark:bg-[#14161b] p-3 shadow-xl ${
+                toast.tone === "error"
+                  ? "border-rose-500/40"
+                  : toast.tone === "warning"
+                    ? "border-amber-500/40"
+                    : toast.tone === "success"
+                      ? "border-emerald-500/35"
+                      : "border-border-subtle"
+              }`}
+            >
+              <div className="mt-0.5 shrink-0">
+                <ToastToneIcon tone={toast.tone} />
+              </div>
+              <div className="min-w-0 flex-1">
+                <p className="truncate text-xs font-semibold text-fg-default">{toast.title}</p>
+                {toast.message && (
+                  <p className="mt-0.5 text-[11px] leading-snug text-fg-muted line-clamp-2">
+                    {toast.message}
+                  </p>
+                )}
+              </div>
+              <button
+                type="button"
+                aria-label="Dismiss notification"
+                onClick={() => dismissToast(toast.id)}
+                className="shrink-0 rounded-md p-0.5 text-fg-subtle hover:bg-elevated hover:text-fg-default cursor-pointer"
+              >
+                <X strokeWidth={1.6} className="h-3.5 w-3.5" />
+              </button>
+            </div>
+          ))}
+        </div>
+      )}
 
       {/* Centered Inbox Notification Detail Modal */}
       {selectedInboxItem && (
@@ -451,10 +511,13 @@ export function useNotifications() {
 
 export function ToastToneIcon({ tone }: { tone: ToastTone }) {
   if (tone === "error") {
-    return <AlertCircle strokeWidth={1.6} className="h-4 w-4 shrink-0 text-fg-default" />;
+    return <AlertCircle strokeWidth={1.6} className="h-4 w-4 shrink-0 text-rose-500" />;
+  }
+  if (tone === "warning") {
+    return <AlertTriangle strokeWidth={1.6} className="h-4 w-4 shrink-0 text-amber-500" />;
   }
   if (tone === "info") {
     return <Info strokeWidth={1.6} className="h-4 w-4 shrink-0 text-fg-muted" />;
   }
-  return <CheckCircle2 strokeWidth={1.6} className="h-4 w-4 shrink-0 text-fg-default" />;
+  return <CheckCircle2 strokeWidth={1.6} className="h-4 w-4 shrink-0 text-emerald-500" />;
 }
