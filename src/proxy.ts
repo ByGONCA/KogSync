@@ -75,13 +75,6 @@ export async function proxy(request: NextRequest) {
 
   const { supabaseResponse, user } = await updateSession(request);
 
-  // Root path fast-redirect: eliminate double SSR waterfall to page.tsx
-  if (path === "/") {
-    const url = request.nextUrl.clone();
-    url.pathname = user ? "/dashboard" : "/login";
-    return applySecurityHeaders(NextResponse.redirect(url), csp);
-  }
-
   // Protect all authenticated workspace routes
   const isProtected = PROTECTED_APP_PATHS.some(
     (p) => path === p || path.startsWith(`${p}/`)
