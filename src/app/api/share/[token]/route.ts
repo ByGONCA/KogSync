@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { logger } from "@/lib/logger";
-import { checkDistributedRateLimit } from "@/lib/security";
+import { checkDistributedRateLimit, getTrustedClientIpFromHeaders } from "@/lib/security";
 import { hashShareToken } from "@/lib/knowledge/share-token";
 
 const TOKEN_REGEX = /^[A-Za-z0-9_-]{24,128}$/;
@@ -11,10 +11,7 @@ export async function GET(
   context: { params: Promise<{ token: string }> }
 ) {
   try {
-    const ip =
-      req.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ||
-      req.headers.get("x-real-ip") ||
-      "unknown";
+    const ip = getTrustedClientIpFromHeaders(req.headers);
     const rate = await checkDistributedRateLimit(`public-share:${ip}`, 60, 15 * 60 * 1000);
     if (!rate.allowed) {
       return NextResponse.json(
@@ -44,15 +41,18 @@ export async function GET(
       return NextResponse.json({ error: "Share link not found or expired" }, { status: 404 });
     }
 
-    return NextResponse.json({
-      page: {
-        title: row.title,
-        content: row.content,
-        updated_at: row.updated_at,
-        expires_at: row.expires_at,
-        access_level: row.access_level,
+    return NextResponse.json(
+      {
+        page: {
+          title: row.title,
+          content: row.content,
+          updated_at: row.updated_at,
+          expires_at: row.expires_at,
+          access_level: row.access_level,
+        },
       },
-    });
+      { headers: { "Cache-Control": "private, no-store" } }
+    );
   } catch (err) {
     logger.error("Unexpected error in GET /api/share/[token]", {
       error: err instanceof Error ? err.message : String(err),

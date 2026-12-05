@@ -5,7 +5,7 @@ import { getCurrentUserWorkspace } from "@/lib/workspace";
 import { getEnv } from "@/lib/env";
 import { logger } from "@/lib/logger";
 import { checkDistributedRateLimit, verifySameOrigin } from "@/lib/security";
-import { INTEGRATION_BY_ID } from "@/lib/integrations/catalog";
+import { INTEGRATION_BY_ID, INTEGRATION_CATALOG } from "@/lib/integrations/catalog";
 import {
   generateOAuthState,
   generatePkcePair,
@@ -24,7 +24,9 @@ const ALLOWED_REDIRECT_PATHS = new Set([
 const OAuthStartBodySchema = z
   .object({
     shopDomain: z.string().trim().max(128).optional(),
+    environment: z.enum(["live", "sandbox"]).optional(),
     redirectAfter: z.string().trim().max(64).optional(),
+    bundleEcosystem: z.enum(["google_workspace", "microsoft365"]).optional(),
   })
   .optional();
 
@@ -105,6 +107,23 @@ export async function POST(
       extraConfig.shopDomain = shopDomain;
     }
 
+    if (provider === "paypal") {
+      const requestedEnv = parsedBody.success ? parsedBody.data?.environment : undefined;
+      extraConfig.environment =
+        requestedEnv ?? (process.env.PAYPAL_SANDBOX === "true" ? "sandbox" : "live");
+    }
+
+    const requestedBundle = parsedBody.success ? parsedBody.data?.bundleEcosystem : undefined;
+    if (requestedBundle) {
+      if (item.ecosystem !== requestedBundle) {
+        return NextResponse.json(
+          { error: "Bundle ecosystem does not match the selected provider." },
+          { status: 400 }
+        );
+      }
+      extraConfig.bundleEcosystem = requestedBundle;
+    }
+
     const { rawState, stateHash } = generateOAuthState();
     const { codeVerifier, codeChallenge } = generatePkcePair();
     const expiresAt = new Date(Date.now() + 10 * 60 * 1000).toISOString();
@@ -149,7 +168,15 @@ export async function POST(
     authUrl.searchParams.set("response_type", "code");
     authUrl.searchParams.set("state", rawState);
 
-    const scopes = getIntegrationScopes(provider);
+    const scopes = extraConfig.bundleEcosystem
+      ? Array.from(
+          new Set(
+            INTEGRATION_CATALOG.filter((c) => c.ecosystem === extraConfig.bundleEcosystem).flatMap(
+              (c) => getIntegrationScopes(c.id)
+            )
+          )
+        )
+      : getIntegrationScopes(provider);
     if (scopes.length > 0) {
       authUrl.searchParams.set("scope", scopes.join(" "));
     }

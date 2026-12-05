@@ -182,8 +182,14 @@ export const OAUTH_PROVIDER_REGISTRY: Record<string, OAuthProviderSpec> = {
   paypal: {
     clientIdEnv: "PAYPAL_CLIENT_ID",
     clientSecretEnv: "PAYPAL_CLIENT_SECRET",
-    authorizeUrl: "https://www.paypal.com/signin/authorize",
-    tokenUrl: "https://api-m.paypal.com/v1/oauth2/token",
+    authorizeUrl: (cfg) =>
+      cfg.environment === "sandbox"
+        ? "https://www.sandbox.paypal.com/signin/authorize"
+        : "https://www.paypal.com/signin/authorize",
+    tokenUrl: (cfg) =>
+      cfg.environment === "sandbox"
+        ? "https://api-m.sandbox.paypal.com/v1/oauth2/token"
+        : "https://api-m.paypal.com/v1/oauth2/token",
     usePkce: false,
     tokenAuthMethod: "basic",
     supportsRefresh: true,
@@ -342,8 +348,8 @@ export async function refreshOAuthTokenWithLock(params: {
     if (params.distributedLock) {
       acquiredDistributed = await params.distributedLock.acquire(lockOwner);
       if (!acquiredDistributed) {
-        // Another instance holds the lock; wait briefly and read rotated token if available
-        for (const delayMs of [250, 350, 500]) {
+        // Another instance holds the lock; wait up to ~5s and read rotated token if available
+        for (const delayMs of [250, 500, 750, 1000, 1250, 1250]) {
           await new Promise((r) => setTimeout(r, delayMs));
           if (params.distributedLock.readLatestToken) {
             const latest = await params.distributedLock.readLatestToken();

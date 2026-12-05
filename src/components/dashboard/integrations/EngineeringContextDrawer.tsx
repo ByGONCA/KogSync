@@ -12,6 +12,7 @@ import {
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { FastSpinner, ShimmerSkeleton, StaggerItem } from "@/components/motion";
+import { useNotifications } from "@/components/notifications/NotificationProvider";
 
 export interface EngineeringIntegrationItem {
   id: string;
@@ -67,12 +68,18 @@ export function EngineeringContextDrawer({
   actionLabel = "Import",
   onAction,
 }: EngineeringContextDrawerProps) {
+  const { notify } = useNotifications();
   const [providerFilter, setProviderFilter] = useState<string>("all");
   const [query, setQuery] = useState("");
   const [debouncedQuery, setDebouncedQuery] = useState("");
   const [items, setItems] = useState<EngineeringIntegrationItem[]>([]);
   const [loading, setLoading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const setError = useCallback(
+    (msg: string | null) => {
+      if (msg) notify({ title: msg, tone: "error" });
+    },
+    [notify]
+  );
   const [busyId, setBusyId] = useState<string | null>(null);
   const [doneIds, setDoneIds] = useState<Set<string>>(new Set());
 
@@ -217,12 +224,6 @@ export function EngineeringContextDrawer({
             ))}
           </div>
         </div>
-
-        {error && (
-          <div className="mx-5 mt-3 rounded-lg border border-rose-500/30 bg-rose-500/10 px-3 py-2 text-xs text-rose-500">
-            {error}
-          </div>
-        )}
 
         <div className="flex-1 overflow-y-auto px-5 py-3 space-y-2 [contain:content]">
           {loading ? (

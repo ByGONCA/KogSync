@@ -30,6 +30,7 @@ import {
   type WidgetConfig,
   type WidgetDataSource,
   type WidgetType,
+  type WorkspaceLiveMetrics,
   type WorkspaceOverviewStats,
 } from "./types";
 
@@ -41,6 +42,7 @@ interface WidgetStudioModalProps {
   snapshots: MetricSnapshot[];
   stats: WorkspaceOverviewStats;
   financeData?: FinanceSummaryWidgetData | null;
+  liveMetrics?: WorkspaceLiveMetrics | null;
   onClose: () => void;
   onSave: (payload: {
     id?: string;
@@ -155,6 +157,7 @@ export function WidgetStudioModal({
   snapshots,
   stats,
   financeData,
+  liveMetrics,
   onClose,
   onSave,
 }: WidgetStudioModalProps) {
@@ -487,7 +490,13 @@ export function WidgetStudioModal({
                   onChange={(e) => setMetricKey(e.target.value)}
                   className="w-full rounded-xl border border-border-subtle bg-elevated px-3 py-2 text-xs text-fg-default focus:outline-none"
                 >
-                  <option value="sync_and_queries">Knowledge Sync &amp; Synapse Queries (12M)</option>
+                  <option value="sync_and_queries">Workspace &amp; Integration Activity</option>
+                  <option value="workspace_knowledge_mix">Workspace Content Mix</option>
+                  <option value="integration_activity">Connected Integration Activity</option>
+                  <option value="workspace_activity_heatmap">Weekly Activity Heatmap</option>
+                  <option value="workspace_pipeline_funnel">Workspace Pipeline Funnel</option>
+                  <option value="workspace_leaderboard">Workspace Breakdown</option>
+                  <option value="live_integrations">Connected Integrations</option>
                   <option value="live_members">Active Workspace Team Members</option>
                   <option value="live_widgets">Active Overview Widgets</option>
                   <option value="index_health">Workspace Index Health (%)</option>
@@ -674,6 +683,7 @@ export function WidgetStudioModal({
                   snapshots={snapshots}
                   stats={stats}
                   financeData={financeData}
+                  liveMetrics={liveMetrics}
                 />
               </div>
             </div>

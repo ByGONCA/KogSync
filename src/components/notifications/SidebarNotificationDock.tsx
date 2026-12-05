@@ -38,7 +38,11 @@ function DeckCard({
 
   const isFront = depth === 0;
 
-  // Entrance animation
+  const entryId = entry.id;
+  const entryKind = entry.kind;
+  const toastDurationMs = entry.kind === "toast" ? entry.toast.durationMs : 0;
+
+  // Entrance animation (runs once on mount)
   useEffect(() => {
     const el = cardRef.current;
     if (!el) return;
@@ -48,14 +52,15 @@ function DeckCard({
     }
     gsap.fromTo(
       el,
-      { y: 16, opacity: 0, scale: 0.94, force3D: true },
+      { y: 12, opacity: 0, scale: 0.96, force3D: true },
       {
         y: 0,
         opacity: 1,
         scale: 1,
-        duration: 0.28,
+        duration: 0.22,
         ease: "expo.out",
         force3D: true,
+        overwrite: "auto",
       }
     );
     return () => {
@@ -65,67 +70,52 @@ function DeckCard({
 
   // Toast countdown bar
   useEffect(() => {
-    if (entry.kind !== "toast" || !barRef.current || reduceMotion) return;
+    if (entryKind !== "toast" || !barRef.current || reduceMotion) return;
     barTweenRef.current = gsap.fromTo(
       barRef.current,
       { scaleX: 1 },
       {
         scaleX: 0,
-        duration: entry.toast.durationMs / 1000,
+        duration: toastDurationMs / 1000,
         ease: "none",
       }
     );
     return () => {
       barTweenRef.current?.kill();
     };
-  }, [entry, reduceMotion]);
+  }, [entryId, entryKind, toastDurationMs, reduceMotion]);
 
   // Pause/resume toast countdown when hovering deck
   useEffect(() => {
-    if (entry.kind !== "toast") return;
+    if (entryKind !== "toast") return;
     if (deckHovered) {
-      pauseToast(entry.toast.id);
+      pauseToast(entryId);
       barTweenRef.current?.pause();
     } else {
-      resumeToast(entry.toast.id);
+      resumeToast(entryId);
       barTweenRef.current?.resume();
     }
-  }, [deckHovered, entry, pauseToast, resumeToast]);
+  }, [deckHovered, entryId, entryKind, pauseToast, resumeToast]);
 
-  // Fan-out / stack transform based on depth & hover state
-  useEffect(() => {
-    const el = cardRef.current;
-    if (!el) return;
+  const restY = depth === 0 ? 0 : depth === 1 ? -7 : -13;
+  const restScale = depth === 0 ? 1 : depth === 1 ? 0.96 : 0.92;
+  const restOpacity = depth === 0 ? 1 : depth === 1 ? 0.92 : 0.8;
+  const hoverY = depth === 0 ? 0 : depth === 1 ? -18 : -34;
+  const hoverScale = depth === 0 ? 1 : depth === 1 ? 0.97 : 0.94;
+  const hoverRot = depth === 0 ? 0 : depth === 1 ? -1 : 1.2;
 
-    const restY = depth === 0 ? 0 : depth === 1 ? -8 : -15;
-    const restScale = depth === 0 ? 1 : depth === 1 ? 0.955 : 0.91;
-    const restOpacity = depth === 0 ? 1 : depth === 1 ? 0.9 : 0.78;
-    const hoverY = depth === 0 ? 0 : depth === 1 ? -42 : -80;
-    const hoverScale = depth === 0 ? 1 : depth === 1 ? 0.965 : 0.93;
-    const hoverRot = depth === 0 ? 0 : depth === 1 ? -1.4 : 1.8;
-
-    const targetY = deckHovered ? hoverY : restY;
-    const targetScale = deckHovered ? hoverScale : restScale;
-    const targetRot = deckHovered ? hoverRot : 0;
-    const targetOpacity = deckHovered ? 1 : restOpacity;
-
-    if (reduceMotion) {
-      el.style.transform = `translate3d(0, ${targetY}px, 0) scale(${targetScale})`;
-      el.style.opacity = String(targetOpacity);
-      return;
-    }
-
-    gsap.to(el, {
-      y: targetY,
-      scale: targetScale,
-      rotation: targetRot,
-      opacity: targetOpacity,
-      duration: 0.28,
-      ease: "expo.out",
-      force3D: true,
-      overwrite: "auto",
-    });
-  }, [depth, deckHovered, reduceMotion]);
+  const targetY = deckHovered ? hoverY : restY;
+  const targetScale = deckHovered ? hoverScale : restScale;
+  const targetRot = deckHovered ? hoverRot : 0;
+  const targetOpacity = deckHovered ? 1 : restOpacity;
+  const stackStyle: React.CSSProperties = {
+    transformOrigin: "bottom center",
+    transform: `translate3d(0, ${targetY}px, 0) scale(${targetScale}) rotate(${targetRot}deg)`,
+    opacity: targetOpacity,
+    transition: reduceMotion
+      ? "opacity 150ms ease"
+      : "transform 220ms cubic-bezier(0.16, 1, 0.3, 1), opacity 220ms cubic-bezier(0.16, 1, 0.3, 1)",
+  };
 
   const handleDismiss = (e: React.MouseEvent) => {
     e.stopPropagation();
@@ -160,29 +150,45 @@ function DeckCard({
 
   const zIndexClass = depth === 0 ? "z-30" : depth === 1 ? "z-20" : "z-10";
   const positionClass = isFront ? "relative" : "absolute inset-x-0 top-0";
+  const toneBorderClass =
+    entry.kind === "toast"
+      ? entry.toast.tone === "error"
+        ? "border-rose-500/40"
+        : entry.toast.tone === "warning"
+          ? "border-amber-500/40"
+          : entry.toast.tone === "success"
+            ? "border-emerald-500/35"
+            : "border-border-subtle"
+      : "border-border-subtle";
   const cardSurfaceClass =
-    "rounded-2xl border border-border-subtle bg-surface/95 backdrop-blur-xl shadow-[0_14px_34px_-12px_rgba(0,0,0,0.55),inset_0_1px_0_rgba(255,255,255,0.06)]";
+    `rounded-2xl border ${toneBorderClass} bg-white dark:bg-[#0d0d10] shadow-[0_12px_28px_-12px_rgba(0,0,0,0.55),inset_0_1px_0_rgba(255,255,255,0.06)]`;
 
   if (entry.kind === "toast") {
     const { toast } = entry;
+    const barToneClass =
+      toast.tone === "error"
+        ? "bg-rose-500/80"
+        : toast.tone === "warning"
+          ? "bg-amber-500/80"
+          : toast.tone === "success"
+            ? "bg-emerald-500/80"
+            : "bg-fg-default/55";
 
     return (
       <div
         ref={cardRef}
-        role="status"
-        aria-live="polite"
-        style={{ transformOrigin: "bottom center" }}
-        className={`${positionClass} ${zIndexClass} ${cardSurfaceClass} overflow-hidden p-3 ${
-          reduceMotion ? "transition-transform duration-150" : ""
-        }`}
+        role={toast.tone === "error" ? "alert" : "status"}
+        aria-live={toast.tone === "error" ? "assertive" : "polite"}
+        style={stackStyle}
+        className={`${positionClass} ${zIndexClass} ${cardSurfaceClass} overflow-hidden p-3`}
       >
         <div className="flex items-start gap-2.5">
-          <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-border-subtle bg-elevated text-fg-default">
+          <div className="mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center text-fg-default">
             <ToastToneIcon tone={toast.tone} />
           </div>
           <div className="min-w-0 flex-1">
             <div className="flex items-start justify-between gap-1.5">
-              <p className="truncate text-xs font-semibold text-fg-default">
+              <p className="break-words text-xs font-semibold leading-snug text-fg-default">
                 {toast.title}
               </p>
               <button
@@ -195,7 +201,7 @@ function DeckCard({
               </button>
             </div>
             {isFront && toast.message && (
-              <p className="mt-0.5 text-[11px] leading-snug text-fg-muted line-clamp-2">
+              <p className="mt-0.5 break-words text-[11px] leading-snug text-fg-muted">
                 {toast.message}
               </p>
             )}
@@ -204,7 +210,7 @@ function DeckCard({
         {isFront && (
           <div
             ref={barRef}
-            className="absolute bottom-0 left-0 right-0 h-0.5 origin-left bg-fg-default/55"
+            className={`absolute bottom-0 left-0 right-0 h-0.5 origin-left ${barToneClass}`}
           />
         )}
       </div>
@@ -231,13 +237,11 @@ function DeckCard({
           handlePrimaryClick();
         }
       }}
-      style={{ transformOrigin: "bottom center" }}
-      className={`${positionClass} ${zIndexClass} ${cardSurfaceClass} p-3 hover:border-border-strong cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-border-strong ${
-        reduceMotion ? "transition-transform duration-150" : ""
-      }`}
+      style={stackStyle}
+      className={`${positionClass} ${zIndexClass} ${cardSurfaceClass} p-3 hover:border-border-strong cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-border-strong`}
     >
       <div className="flex items-start gap-2.5">
-        <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-border-subtle bg-elevated text-fg-default">
+        <div className="mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center text-fg-default">
           <Icon strokeWidth={1.6} className="h-4 w-4" />
         </div>
         <div className="min-w-0 flex-1">
@@ -300,7 +304,7 @@ interface SidebarNotificationDockProps {
 }
 
 export function SidebarNotificationDock({ collapsed }: SidebarNotificationDockProps) {
-  const { toasts, inboxItems, dismissedInboxIds, markAllInboxRead } = useNotifications();
+  const { toasts, inboxItems, dismissedInboxIds } = useNotifications();
   const [deckHovered, setDeckHovered] = useState(false);
   const [collapsedOpen, setCollapsedOpen] = useState(false);
 
@@ -339,7 +343,7 @@ export function SidebarNotificationDock({ collapsed }: SidebarNotificationDockPr
             {totalBadge}
           </span>
         </button>
-        {collapsedOpen && (
+        {(collapsedOpen || toasts.length > 0) && (
           <div
             onMouseEnter={() => setDeckHovered(true)}
             onMouseLeave={() => setDeckHovered(false)}
@@ -370,7 +374,7 @@ export function SidebarNotificationDock({ collapsed }: SidebarNotificationDockPr
       aria-label="Notifications"
       onMouseEnter={() => setDeckHovered(true)}
       onMouseLeave={() => setDeckHovered(false)}
-      className={`relative w-full pb-2 ${deckEntries.length > 1 ? "pt-4" : "pt-1"}`}
+      className={`relative w-full pb-2 ${deckEntries.length > 1 ? "pt-9" : "pt-1"}`}
     >
       <div className="relative">
         {deckEntries.map((entry, idx) => (
@@ -382,21 +386,6 @@ export function SidebarNotificationDock({ collapsed }: SidebarNotificationDockPr
           />
         ))}
       </div>
-
-      {visibleInbox.length > 1 && (
-        <div className="mt-1.5 flex items-center justify-between px-1">
-          <span className="text-[10px] font-medium text-fg-subtle">
-            {visibleInbox.length} unread
-          </span>
-          <button
-            type="button"
-            onClick={markAllInboxRead}
-            className="text-[10px] font-medium text-fg-subtle hover:text-fg-default cursor-pointer"
-          >
-            Mark all read
-          </button>
-        </div>
-      )}
     </div>
   );
 }

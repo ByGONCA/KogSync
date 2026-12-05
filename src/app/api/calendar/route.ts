@@ -120,7 +120,8 @@ export async function GET(req: Request) {
         .from("workspace_integrations")
         .select("provider_id, status, display_label, external_account_id, config")
         .eq("workspace_id", workspace.id)
-        .in("provider_id", [...CALENDAR_PROVIDER_IDS]),
+        .in("provider_id", [...CALENDAR_PROVIDER_IDS])
+        .limit(50),
       nativeQuery.order("start_at", { ascending: true }).limit(200),
     ]);
 

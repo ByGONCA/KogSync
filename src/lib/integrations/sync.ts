@@ -1,6 +1,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database, Json } from "@/types/database";
 import { computeContentHash } from "@/lib/crypto";
+import { humanizeIntegrationError } from "@/lib/integrations/humanize-error";
 import { logger } from "@/lib/logger";
 import { IntegrationApiError, sanitizeSourceUrl } from "@/lib/integrations/http";
 import { getValidIntegrationToken } from "@/lib/integrations/tokens";
@@ -449,7 +450,12 @@ async function recordSyncFailure(params: {
   const { supabase, integrationId, workspaceId, providerId, err } = params;
   const now = new Date().toISOString();
   const isApiErr = err instanceof IntegrationApiError;
-  const msg = (err instanceof Error ? err.message : "Synchronization failed.").slice(0, 500);
+  const rawMsg = err instanceof Error ? err.message : "Synchronization failed.";
+  const msg = humanizeIntegrationError(
+    rawMsg,
+    providerId,
+    isApiErr ? err.status : undefined
+  ).slice(0, 500);
 
   const reconnectRequired = isApiErr ? err.reconnectRequired : false;
   const permissionDenied = isApiErr ? err.permissionDenied : false;

@@ -1,5 +1,7 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
+
+export const maxDuration = 60;
 import { createClient } from "@/lib/supabase/server";
 import { getCurrentUserWorkspace } from "@/lib/workspace";
 import { logger } from "@/lib/logger";
@@ -167,7 +169,8 @@ export async function POST(
     const { data: creds, error: credsErr } = await supabase
       .from("workspace_ai_credentials")
       .select("provider_id, encrypted_key")
-      .eq("workspace_id", workspace.id);
+      .eq("workspace_id", workspace.id)
+      .limit(20);
 
     if (credsErr) {
       logger.error("Failed to look up workspace AI credentials", { error: credsErr.message });

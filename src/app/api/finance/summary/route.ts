@@ -73,7 +73,8 @@ export async function GET() {
           "provider_id, status, sync_status, last_synced_at, synced_item_count, last_sync_error, auto_sync_enabled, next_sync_at, config"
         )
         .eq("workspace_id", access.workspace.id)
-        .in("provider_id", [...FINANCE_PROVIDER_IDS]),
+        .in("provider_id", [...FINANCE_PROVIDER_IDS])
+        .limit(50),
       supabase
         .from("workspace_finance_settings")
         .select(

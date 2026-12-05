@@ -140,7 +140,8 @@ export async function GET(req: Request) {
       .from("workspace_integrations")
       .select("provider_id, status, display_label, external_account_id")
       .eq("workspace_id", workspace.id)
-      .in("provider_id", ["gmail", "outlook"]);
+      .in("provider_id", ["gmail", "outlook"])
+      .limit(10);
 
     if (connErr) {
       logger.error("Failed to query email integrations", { error: connErr.message });
@@ -182,21 +183,38 @@ export async function GET(req: Request) {
       (provider === "all" || provider === "outlook") &&
       (isInitialLoad || Boolean(outlookCursor));
 
+    const needGmail =
+      providers.gmail.connected &&
+      (provider === "all" || provider === "gmail") &&
+      (isInitialLoad || Boolean(gmailCursor));
+    const needOutlook =
+      providers.outlook.connected &&
+      (provider === "all" || provider === "outlook") &&
+      (isInitialLoad || Boolean(outlookCursor));
+
+    const [gmailTokenRes, outlookTokenRes] = await Promise.all([
+      needGmail
+        ? getValidIntegrationToken({ supabase, workspaceId: workspace.id, providerId: "gmail" })
+        : Promise.resolve(null),
+      needOutlook
+        ? getValidIntegrationToken({ supabase, workspaceId: workspace.id, providerId: "outlook" })
+        : Promise.resolve(null),
+    ]);
+
+    if (gmailTokenRes && !gmailTokenRes.ok) {
+      providers.gmail.reconnectRequired = gmailTokenRes.reconnectRequired;
+      providers.gmail.error = gmailTokenRes.error;
+    }
+    if (outlookTokenRes && !outlookTokenRes.ok) {
+      providers.outlook.reconnectRequired = outlookTokenRes.reconnectRequired;
+      providers.outlook.error = outlookTokenRes.error;
+    }
+
     const [gmailOutcome, outlookOutcome, gmailCountsOutcome, outlookCountsOutcome] =
       await Promise.allSettled([
-        shouldFetchGmail
+        shouldFetchGmail && gmailTokenRes?.ok
           ? (async () => {
-              const tokenRes = await getValidIntegrationToken({
-                supabase,
-                workspaceId: workspace.id,
-                providerId: "gmail",
-              });
-              if (!tokenRes.ok) {
-                providers.gmail.reconnectRequired = tokenRes.reconnectRequired;
-                providers.gmail.error = tokenRes.error;
-                return { items: [] as EmailThreadSummary[], nextCursor: null as string | null };
-              }
-              const res = await withAutoRefresh(tokenRes, (accessToken) =>
+              const res = await withAutoRefresh(gmailTokenRes, (accessToken) =>
                 fetchGmailThreadsPage({
                   accessToken,
                   pageToken: gmailCursor ?? null,
@@ -215,19 +233,9 @@ export async function GET(req: Request) {
             })()
           : Promise.resolve({ items: [] as EmailThreadSummary[], nextCursor: null as string | null }),
 
-        shouldFetchOutlook
+        shouldFetchOutlook && outlookTokenRes?.ok
           ? (async () => {
-              const tokenRes = await getValidIntegrationToken({
-                supabase,
-                workspaceId: workspace.id,
-                providerId: "outlook",
-              });
-              if (!tokenRes.ok) {
-                providers.outlook.reconnectRequired = tokenRes.reconnectRequired;
-                providers.outlook.error = tokenRes.error;
-                return { items: [] as EmailThreadSummary[], nextCursor: null as string | null };
-              }
-              const res = await withAutoRefresh(tokenRes, (accessToken) =>
+              const res = await withAutoRefresh(outlookTokenRes, (accessToken) =>
                 fetchOutlookMessagesPage({
                   accessToken,
                   nextLink: outlookCursor ?? null,
@@ -246,30 +254,12 @@ export async function GET(req: Request) {
             })()
           : Promise.resolve({ items: [] as EmailThreadSummary[], nextCursor: null as string | null }),
 
-        isInitialLoad && providers.gmail.connected && (provider === "all" || provider === "gmail")
-          ? (async () => {
-              const tokenRes = await getValidIntegrationToken({
-                supabase,
-                workspaceId: workspace.id,
-                providerId: "gmail",
-              });
-              return tokenRes.ok
-                ? withAutoRefresh(tokenRes, (accessToken) => fetchGmailFolderCounts(accessToken))
-                : {};
-            })()
+        isInitialLoad && gmailTokenRes?.ok
+          ? withAutoRefresh(gmailTokenRes, (accessToken) => fetchGmailFolderCounts(accessToken))
           : Promise.resolve({} as Partial<Record<EmailFolderFilter, number>>),
 
-        isInitialLoad && providers.outlook.connected && (provider === "all" || provider === "outlook")
-          ? (async () => {
-              const tokenRes = await getValidIntegrationToken({
-                supabase,
-                workspaceId: workspace.id,
-                providerId: "outlook",
-              });
-              return tokenRes.ok
-                ? withAutoRefresh(tokenRes, (accessToken) => fetchOutlookFolderCounts(accessToken))
-                : {};
-            })()
+        isInitialLoad && outlookTokenRes?.ok
+          ? withAutoRefresh(outlookTokenRes, (accessToken) => fetchOutlookFolderCounts(accessToken))
           : Promise.resolve({} as Partial<Record<EmailFolderFilter, number>>),
       ]);
 

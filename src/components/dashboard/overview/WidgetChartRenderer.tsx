@@ -1,8 +1,12 @@
 "use client";
 
 import React, { useState } from "react";
+import Link from "next/link";
+import { Plug, Plus } from "lucide-react";
 import { ChartReveal } from "@/components/motion";
+import { computeDonutSegments } from "./donutGeometry";
 import { RevenueCalendarWidget } from "@/components/dashboard/finance/RevenueCalendarWidget";
+import { INTEGRATION_CATALOG } from "@/lib/integrations/catalog";
 import {
   WIDGET_ACCENT_HEX,
   WIDGET_ACCENT_PALETTE,
@@ -13,6 +17,8 @@ import {
   type WidgetAccent,
   type WidgetConfig,
   type WidgetSeries,
+  type WorkspaceConnectedIntegration,
+  type WorkspaceLiveMetrics,
   type WorkspaceOverviewStats,
 } from "./types";
 
@@ -22,6 +28,60 @@ interface WidgetChartRendererProps {
   stats: WorkspaceOverviewStats;
   rangeOverride?: OverviewRange;
   financeData?: FinanceSummaryWidgetData | null;
+  liveMetrics?: WorkspaceLiveMetrics | null;
+}
+
+export function resolveWidgetIntegrationLogos(
+  widget: OverviewWidget,
+  financeData?: FinanceSummaryWidgetData | null,
+  liveMetrics?: WorkspaceLiveMetrics | null
+): WorkspaceConnectedIntegration[] {
+  const catalogById = new Map(INTEGRATION_CATALOG.map((c) => [c.id, c]));
+  const toLogo = (providerId: string): WorkspaceConnectedIntegration | null => {
+    const cat = catalogById.get(providerId);
+    if (!cat) return null;
+    return {
+      providerId: cat.id,
+      name: cat.name,
+      logoSrc: cat.logoSrc,
+      darkInvert: cat.darkInvert,
+      category: cat.category,
+      itemCount: 0,
+    };
+  };
+
+  // 1. Explicit providerId / providerIds configured on the widget
+  const explicitIds: string[] = [];
+  if (typeof widget.config?.providerId === "string" && widget.config.providerId.trim()) {
+    explicitIds.push(widget.config.providerId.trim());
+  }
+  if (Array.isArray(widget.config?.providerIds)) {
+    for (const pid of widget.config.providerIds) {
+      if (typeof pid === "string" && pid.trim() && !explicitIds.includes(pid.trim())) {
+        explicitIds.push(pid.trim());
+      }
+    }
+  }
+  if (explicitIds.length > 0) {
+    return explicitIds
+      .map(toLogo)
+      .filter((x): x is WorkspaceConnectedIntegration => x !== null);
+  }
+
+  // 2. Finance-specific widgets show the active finance integration symbol(s)
+  if (widget.data_source === "finance_live") {
+    const financeIds = new Set(["stripe", "paypal", "square", "shopify", "quickbooks", "xero"]);
+    const connected = (liveMetrics?.connectedIntegrations ?? []).filter((c) =>
+      financeIds.has(c.providerId)
+    );
+    if (connected.length > 0) return connected;
+    return (financeData?.volumeByProvider ?? [])
+      .filter((p) => p.total > 0)
+      .map((p) => toLogo(p.providerId))
+      .filter((x): x is WorkspaceConnectedIntegration => x !== null);
+  }
+
+  return [];
 }
 
 function getSeriesColor(
@@ -44,20 +104,58 @@ function resolveWidgetData(
   snapshots: MetricSnapshot[],
   stats: WorkspaceOverviewStats,
   rangeOverride?: OverviewRange,
-  financeData?: FinanceSummaryWidgetData | null
+  financeData?: FinanceSummaryWidgetData | null,
+  liveMetrics?: WorkspaceLiveMetrics | null
 ) {
   const cfg = widget.config ?? {};
   const accent: WidgetAccent = cfg.accent ?? "emerald";
   const range: OverviewRange = rangeOverride ?? cfg.range ?? "30D";
   const unit = cfg.unit ?? "";
 
-  if (widget.data_source === "finance_live") {
-    const key = cfg.metricKey ?? "finance_volume_by_provider";
+  // Auto-upgrade legacy seeded "custom" default widgets to live backend metrics
+  const LEGACY_TITLE_TO_LIVE_KEY: Record<string, string> = {
+    "Memory Distribution": "workspace_knowledge_mix",
+    "Team Capability Radar": "workspace_capability_radar",
+    "Knowledge Pipeline Funnel": "workspace_pipeline_funnel",
+    "Weekly Activity Heatmap": "workspace_activity_heatmap",
+    "Team Output Leaderboard": "workspace_leaderboard",
+    "Context Queries": "live_integrations",
+    "Knowledge Sync vs. Context Retrieval": "sync_and_queries",
+  };
+  const legacyLiveKey =
+    widget.data_source === "custom" ? LEGACY_TITLE_TO_LIVE_KEY[widget.title] : undefined;
+  const effectiveSource = legacyLiveKey ? "live_workspace" : widget.data_source;
+  const effectiveMetricKey = legacyLiveKey ?? cfg.metricKey;
+
+  if (effectiveSource === "finance_live") {
+    const key = effectiveMetricKey ?? "finance_volume_by_provider";
     const fData = financeData ?? {
       totalsByCurrency: [],
       volumeByProvider: [],
       counts: { invoices: 0, transactions: 0, orders: 0, total: 0 },
     };
+
+    const financeConnectedCount = (liveMetrics?.connectedIntegrations ?? []).filter((c) =>
+      ["stripe", "paypal", "square", "shopify", "quickbooks", "xero"].includes(c.providerId)
+    ).length;
+
+    if (fData.counts.total === 0 && financeConnectedCount === 0 && widget.widget_type !== "revenue_calendar") {
+      return {
+        labels: [],
+        series: [{ name: "Volume", values: [], color: accent }],
+        unit,
+        target: cfg.target ?? 100,
+        deltaLabel: "No finance integrations",
+        accent,
+        emptyState: {
+          kind: "integration" as const,
+          title: "Connect a finance integration",
+          description: "Link Stripe, PayPal, Square, Shopify, QuickBooks, or Xero to stream live revenue metrics.",
+          href: "/settings/integrations",
+          ctaLabel: "Connect integration",
+        },
+      };
+    }
 
     if (key === "finance_volume_by_provider") {
       const labels =
@@ -170,14 +268,14 @@ function resolveWidgetData(
     };
   }
 
-  if (widget.data_source === "live_workspace") {
-    const key = cfg.metricKey ?? "sync_and_queries";
+  if (effectiveSource === "live_workspace") {
+    const key = effectiveMetricKey ?? "sync_and_queries";
 
     if (key === "live_members") {
       const count = stats.member_count;
       return {
-        labels: ["M1", "M2", "M3", "M4", "M5", "Now"],
-        series: [{ name: "Members", values: [1, 1, 1, count, count, count], color: accent }],
+        labels: ["Now"],
+        series: [{ name: "Members", values: [count], color: accent }],
         unit,
         target: cfg.target ?? 10,
         deltaLabel: `${stats.owner_count} owner${stats.owner_count === 1 ? "" : "s"} · Live Workspace`,
@@ -188,35 +286,326 @@ function resolveWidgetData(
     if (key === "live_widgets") {
       const count = stats.widget_count;
       return {
-        labels: ["Start", "Q1", "Q2", "Q3", "Now"],
-        series: [
-          {
-            name: "Widgets",
-            values: [
-              1,
-              Math.max(1, Math.floor(count * 0.4)),
-              Math.max(1, Math.floor(count * 0.7)),
-              Math.max(1, count - 1),
-              count,
-            ],
-            color: accent,
-          },
-        ],
+        labels: ["Active"],
+        series: [{ name: "Widgets", values: [count], color: accent }],
         unit,
         target: cfg.target ?? 16,
-        deltaLabel: `${stats.snapshot_count} metric points synced`,
+        deltaLabel: `${liveMetrics?.counts.pages ?? 0} pages · ${liveMetrics?.counts.tasks ?? 0} tasks`,
         accent,
       };
     }
 
     if (key === "index_health") {
-      const health = Math.min(100, 82 + Math.min(18, stats.widget_count * 2));
+      const totalItems = liveMetrics
+        ? liveMetrics.counts.pages +
+          liveMetrics.counts.tasks +
+          liveMetrics.counts.whiteboards +
+          liveMetrics.counts.integrationItems
+        : stats.widget_count;
+      const connectedCount = liveMetrics?.connectedIntegrations.length ?? 0;
+      const health = Math.min(100, 60 + Math.min(25, totalItems * 2) + Math.min(15, connectedCount * 5));
       return {
         labels: ["Health"],
         series: [{ name: "Index Health", values: [health], color: accent }],
         unit: "%",
         target: cfg.target ?? 100,
-        deltaLabel: "Workspace index healthy",
+        deltaLabel: `${connectedCount} connected · ${totalItems} indexed items`,
+        accent,
+      };
+    }
+
+    if (key === "live_integrations") {
+      const connected = liveMetrics?.connectedIntegrations ?? [];
+      const syncedTotal = liveMetrics?.counts.integrationItems ?? 0;
+      if (connected.length === 0) {
+        return {
+          labels: ["Now"],
+          series: [{ name: "Connected", values: [0], color: accent }],
+          unit,
+          target: cfg.target ?? 5,
+          deltaLabel: "No integrations connected",
+          accent,
+          emptyState: {
+            kind: "integration" as const,
+            title: "No integrations connected",
+            description: "Connect GitHub, Linear, Stripe, or Google Workspace to sync live context.",
+            href: "/settings/integrations",
+            ctaLabel: "Connect integration",
+          },
+        };
+      }
+      return {
+        labels: connected.map((c) => c.name),
+        series: [{ name: "Connected", values: [connected.length], color: accent }],
+        unit,
+        target: cfg.target ?? 5,
+        deltaLabel: `${syncedTotal} synced items across ${connected.length} app${connected.length === 1 ? "" : "s"}`,
+        accent,
+      };
+    }
+
+    if (key === "integration_activity") {
+      const connected = liveMetrics?.connectedIntegrations ?? [];
+      if (connected.length === 0) {
+        return {
+          labels: [],
+          series: [{ name: "Items", values: [], color: accent }],
+          unit,
+          target: cfg.target ?? 10,
+          deltaLabel: "No integrations connected",
+          accent,
+          emptyState: {
+            kind: "integration" as const,
+            title: "Connect an integration",
+            description: "Sync PRs, issues, invoices, or emails to visualize live provider activity.",
+            href: "/settings/integrations",
+            ctaLabel: "Connect integration",
+          },
+        };
+      }
+      return {
+        labels: connected.map((c) => c.name),
+        series: [{ name: "Synced Items", values: connected.map((c) => c.itemCount), color: accent }],
+        unit,
+        target: cfg.target ?? 50,
+        deltaLabel: `${liveMetrics?.counts.integrationItems ?? 0} total synced`,
+        accent,
+      };
+    }
+
+    if (key === "workspace_knowledge_mix") {
+      const c = liveMetrics?.counts;
+      const entries = [
+        { label: "Pages", val: c?.pages ?? 0 },
+        { label: "Tasks", val: c?.tasks ?? 0 },
+        { label: "Whiteboards", val: c?.whiteboards ?? 0 },
+        { label: "Calendar", val: c?.calendar ?? 0 },
+        { label: "AI Threads", val: c?.aiThreads ?? 0 },
+        { label: "Synced Items", val: c?.integrationItems ?? 0 },
+      ].filter((e) => e.val > 0);
+      if (entries.length === 0) {
+        return {
+          labels: [],
+          series: [{ name: "Items", values: [], color: accent }],
+          unit,
+          target: cfg.target ?? 10,
+          deltaLabel: "Workspace is empty",
+          accent,
+          emptyState: {
+            kind: "workspace" as const,
+            title: "No workspace items yet",
+            description: "Create a knowledge page, task, or whiteboard to see your content mix.",
+            href: "/pages",
+            ctaLabel: "Create a page",
+          },
+        };
+      }
+      return {
+        labels: entries.map((e) => e.label),
+        series: [{ name: "Items", values: entries.map((e) => e.val), color: accent }],
+        unit,
+        target: cfg.target ?? 50,
+        deltaLabel: `${entries.reduce((s, e) => s + e.val, 0)} total items`,
+        accent,
+      };
+    }
+
+    if (key === "workspace_pipeline_funnel") {
+      const c = liveMetrics?.counts;
+      const total =
+        (c?.pages ?? 0) +
+        (c?.tasks ?? 0) +
+        (c?.whiteboards ?? 0) +
+        (c?.integrationItems ?? 0);
+      if (total === 0) {
+        return {
+          labels: [],
+          series: [{ name: "Items", values: [], color: accent }],
+          unit,
+          target: cfg.target ?? 10,
+          deltaLabel: "No pipeline activity",
+          accent,
+          emptyState: {
+            kind: "workspace" as const,
+            title: "Start building your workspace",
+            description: "Add pages, tasks, or connect an integration to track your workflow funnel.",
+            href: "/tasks",
+            ctaLabel: "Create a task",
+          },
+        };
+      }
+      return {
+        labels: ["Total Items", "Pages & Boards", "AI Threads", "Done Tasks"],
+        series: [
+          {
+            name: "Count",
+            values: [
+              total,
+              (c?.pages ?? 0) + (c?.whiteboards ?? 0),
+              c?.aiThreads ?? 0,
+              c?.tasksDone ?? 0,
+            ],
+            color: accent,
+          },
+        ],
+        unit,
+        target: cfg.target ?? total,
+        deltaLabel: `${c?.tasksDone ?? 0} completed tasks`,
+        accent,
+      };
+    }
+
+    if (key === "workspace_activity_heatmap") {
+      const activity = liveMetrics?.dailyActivity ?? [];
+      return {
+        labels: ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"],
+        series: [
+          {
+            name: "Activity",
+            values: activity.length > 0 ? activity : Array.from({ length: 140 }, () => 0),
+            color: accent,
+          },
+        ],
+        unit,
+        target: cfg.target ?? 10,
+        deltaLabel: "20-week live activity",
+        accent,
+      };
+    }
+
+    if (key === "workspace_capability_radar") {
+      const c = liveMetrics?.counts;
+      const total =
+        (c?.pages ?? 0) +
+        (c?.tasks ?? 0) +
+        (c?.whiteboards ?? 0) +
+        (c?.calendar ?? 0) +
+        (c?.aiThreads ?? 0) +
+        (c?.integrationItems ?? 0);
+      if (total === 0) {
+        return {
+          labels: [],
+          series: [{ name: "Coverage", values: [], color: accent }],
+          unit,
+          target: cfg.target ?? 10,
+          deltaLabel: "No workspace coverage yet",
+          accent,
+          emptyState: {
+            kind: "workspace" as const,
+            title: "No workspace activity yet",
+            description: "Create pages, tasks, whiteboards, or connect integrations to map workspace coverage.",
+            href: "/pages",
+            ctaLabel: "Create a page",
+          },
+        };
+      }
+      return {
+        labels: ["Pages", "Tasks", "Boards", "Calendar", "AI", "Sync"],
+        series: [
+          {
+            name: "Current",
+            values: [
+              c?.pages ?? 0,
+              c?.tasks ?? 0,
+              c?.whiteboards ?? 0,
+              c?.calendar ?? 0,
+              c?.aiThreads ?? 0,
+              c?.integrationItems ?? 0,
+            ],
+            color: accent,
+          },
+        ],
+        unit,
+        target: cfg.target ?? 10,
+        deltaLabel: `${total} total items`,
+        accent,
+      };
+    }
+
+    if (key === "workspace_leaderboard") {
+      const c = liveMetrics?.counts;
+      const rows = [
+        { label: "Knowledge Pages", val: c?.pages ?? 0 },
+        { label: "Workspace Tasks", val: c?.tasks ?? 0 },
+        { label: "Whiteboards", val: c?.whiteboards ?? 0 },
+        { label: "AI Threads", val: c?.aiThreads ?? 0 },
+        ...(liveMetrics?.connectedIntegrations ?? []).map((i) => ({
+          label: i.name,
+          val: i.itemCount,
+        })),
+      ]
+        .filter((r) => r.val > 0)
+        .sort((a, b) => b.val - a.val)
+        .slice(0, 6);
+
+      if (rows.length === 0) {
+        return {
+          labels: [],
+          series: [{ name: "Items", values: [], color: accent }],
+          unit,
+          target: cfg.target ?? 10,
+          deltaLabel: "No workspace items",
+          accent,
+          emptyState: {
+            kind: "workspace" as const,
+            title: "Nothing tracked yet",
+            description: "Create a page or connect an integration to rank your top workspace sources.",
+            href: "/pages",
+            ctaLabel: "Create a page",
+          },
+        };
+      }
+
+      return {
+        labels: rows.map((r) => r.label),
+        series: [{ name: "Items", values: rows.map((r) => r.val), color: accent }],
+        unit,
+        target: cfg.target ?? 50,
+        deltaLabel: `${rows.length} active sources`,
+        accent,
+      };
+    }
+
+    if (liveMetrics && liveMetrics.activityTrend.length > 0) {
+      const hasActivity = liveMetrics.activityTrend.some(
+        (t) => t.workspaceCount > 0 || t.integrationCount > 0
+      );
+      if (!hasActivity) {
+        return {
+          labels: [],
+          series: [{ name: "Activity", values: [], color: accent }],
+          unit,
+          target: cfg.target ?? 25,
+          deltaLabel: "No activity recorded yet",
+          accent,
+          emptyState: {
+            kind: "workspace" as const,
+            title: "No activity recorded yet",
+            description: "Create a page, task, or connect an integration to see your 6-week activity trend.",
+            href: "/pages",
+            ctaLabel: "Create a page",
+          },
+        };
+      }
+      return {
+        labels: liveMetrics.activityTrend.map((t) => t.label),
+        series: [
+          {
+            name: "Workspace Items",
+            values: liveMetrics.activityTrend.map((t) => t.workspaceCount),
+            color: accent,
+            hex: cfg.customColor,
+          },
+          {
+            name: "Synced Integration Events",
+            values: liveMetrics.activityTrend.map((t) => t.integrationCount),
+            color: "iris" as WidgetAccent,
+            hex: cfg.secondaryColor,
+          },
+        ],
+        unit,
+        target: cfg.target ?? 25,
+        deltaLabel: `${range} (live)`,
         accent,
       };
     }
@@ -273,11 +662,26 @@ function resolveWidgetData(
     }
   }
 
-  const labels = cfg.labels && cfg.labels.length > 0 ? cfg.labels : ["A", "B", "C", "D", "E"];
-  const series =
-    cfg.series && cfg.series.length > 0
-      ? cfg.series
-      : [{ name: widget.title, values: [24, 48, 36, 62, 54], color: accent }];
+  if (!cfg.series || cfg.series.length === 0) {
+    return {
+      labels: [],
+      series: [{ name: widget.title, values: [], color: accent }],
+      unit,
+      target: cfg.target ?? 100,
+      deltaLabel: "No data configured",
+      accent,
+      emptyState: {
+        kind: "workspace" as const,
+        title: "No data connected",
+        description: "Edit this widget in Overview Edit Mode or connect an integration to populate it.",
+        href: "/settings/integrations",
+        ctaLabel: "Connect integration",
+      },
+    };
+  }
+
+  const labels = cfg.labels && cfg.labels.length > 0 ? cfg.labels : cfg.series[0].values.map((_, i) => `#${i + 1}`);
+  const series = cfg.series;
 
   return {
     labels,
@@ -328,13 +732,51 @@ export function WidgetChartRenderer({
   stats,
   rangeOverride,
   financeData,
+  liveMetrics,
 }: WidgetChartRendererProps) {
-  const data = resolveWidgetData(widget, snapshots, stats, rangeOverride, financeData);
+  const data = resolveWidgetData(
+    widget,
+    snapshots,
+    stats,
+    rangeOverride,
+    financeData,
+    liveMetrics
+  );
   const primarySeries = data.series[0] ?? { name: "Value", values: [0] };
   const primaryColor = getSeriesColor(primarySeries, 0, data.accent, widget.config);
 
   const [hoveredIdx, setHoveredIdx] = useState<number | null>(null);
   const [gaugeHover, setGaugeHover] = useState(false);
+
+  if ("emptyState" in data && data.emptyState) {
+    const empty = data.emptyState;
+    return (
+      <div className="flex flex-1 flex-col items-center justify-center rounded-xl border border-dashed border-border-subtle bg-elevated/35 px-4 py-6 text-center">
+        <div className="mb-2 flex h-8 w-8 items-center justify-center rounded-lg border border-border-subtle bg-surface text-fg-muted">
+          {empty.kind === "integration" ? (
+            <Plug className="h-4 w-4" />
+          ) : (
+            <Plus className="h-4 w-4" />
+          )}
+        </div>
+        <p className="text-xs font-semibold text-fg-default">{empty.title}</p>
+        <p className="mt-1 max-w-[260px] text-[11px] leading-relaxed text-fg-subtle">
+          {empty.description}
+        </p>
+        <Link
+          href={empty.href}
+          className="mt-3 inline-flex items-center gap-1.5 rounded-lg border border-border-subtle bg-surface px-3 py-1.5 text-[11px] font-medium text-fg-default hover:border-border-strong hover:bg-elevated transition-colors"
+        >
+          {empty.kind === "integration" ? (
+            <Plug className="h-3 w-3" />
+          ) : (
+            <Plus className="h-3 w-3" />
+          )}
+          {empty.ctaLabel}
+        </Link>
+      </div>
+    );
+  }
 
   // 1. KPI Card with interactive smooth sparkline + area gradient
   if (widget.widget_type === "kpi") {
@@ -717,25 +1159,18 @@ export function WidgetChartRenderer({
   if (widget.widget_type === "donut") {
     const vals = primarySeries.values;
     const total = vals.reduce((a, b) => a + b, 0) || 1;
-    const segments = vals.reduce<
-      { label: string; value: number; pct: number; color: string; offset: number }[]
-    >((acc, val, idx) => {
-      const pct = (val / total) * 100;
-      const offset = acc.length === 0 ? 0 : acc[acc.length - 1].offset + acc[acc.length - 1].pct;
-      const color = WIDGET_ACCENT_HEX[WIDGET_ACCENT_PALETTE[idx % WIDGET_ACCENT_PALETTE.length]];
-      acc.push({
-        label: data.labels[idx] ?? `Item ${idx + 1}`,
-        value: val,
-        pct,
-        color,
-        offset,
-      });
-      return acc;
-    }, []);
-
-    const activeSeg = hoveredIdx !== null ? segments[hoveredIdx] : null;
     const radius = 14;
     const circumference = 2 * Math.PI * radius;
+    const segments = computeDonutSegments({
+      values: vals,
+      labels: data.labels,
+      colors: vals.map(
+        (_, idx) => WIDGET_ACCENT_HEX[WIDGET_ACCENT_PALETTE[idx % WIDGET_ACCENT_PALETTE.length]]
+      ),
+      circumference,
+    });
+
+    const activeSeg = hoveredIdx !== null ? segments[hoveredIdx] : null;
 
     return (
       <div
@@ -754,12 +1189,9 @@ export function WidgetChartRenderer({
               strokeWidth="2.8"
             />
             {segments.map((seg, idx) => {
+              if (seg.segLen <= 0) return null;
               const isDimmed = hoveredIdx !== null && hoveredIdx !== idx;
               const isActive = hoveredIdx === idx;
-              const rawLen = (seg.pct / 100) * circumference;
-              const capGap = segments.length > 1 ? 3.8 : 0;
-              const segLen = Math.max(1, rawLen - capGap);
-              const segOffset = (seg.offset / 100) * circumference + capGap / 2;
               return (
                 <g key={seg.label} onMouseEnter={() => setHoveredIdx(idx)} className="cursor-pointer">
                   <circle
@@ -770,8 +1202,8 @@ export function WidgetChartRenderer({
                     stroke={seg.color}
                     strokeWidth={isActive ? "3.2" : "2.8"}
                     strokeLinecap="round"
-                    strokeDasharray={`${segLen} ${circumference}`}
-                    strokeDashoffset={-segOffset}
+                    strokeDasharray={`${seg.segLen} ${circumference}`}
+                    strokeDashoffset={-seg.segOffset}
                     opacity={isDimmed ? 0.22 : 1}
                     style={{
                       filter: isActive ? `drop-shadow(0 0 6px ${seg.color}99)` : undefined,
@@ -820,7 +1252,7 @@ export function WidgetChartRenderer({
                   <span className="font-semibold text-fg-default">
                     {formatValue(seg.value, data.unit)}
                   </span>
-                  <span className="text-fg-subtle w-8 text-right">{Math.round(seg.pct)}%</span>
+                  <span className="text-fg-subtle w-8 text-right">{seg.displayPct}%</span>
                 </span>
               </div>
             );
@@ -967,43 +1399,120 @@ export function WidgetChartRenderer({
     );
   }
 
-  // 7. Activity Heatmap Grid with Cell Hover Readout
+  // 7. Minimalist Contribution Heatmap (20x7 Square Matrix + KogSync Color Ramp)
   if (widget.widget_type === "heatmap") {
     const vals = primarySeries.values;
-    const maxVal = Math.max(...vals, 1);
-    const padded =
-      vals.length >= 35 ? vals.slice(0, 35) : [...vals, ...Array(35 - vals.length).fill(2)];
+    const maxVal = Math.max(...vals, 0);
+    const safeMax = Math.max(maxVal, 1);
+    const cols = 20;
+    const totalCells = cols * 7;
+    const cells = Array.from({ length: totalCells }, (_, i) => {
+      if (vals.length === 0) return 0;
+      if (vals.length >= totalCells) return vals[i];
+      // Expand shorter series across 20 weeks while preserving real values & peak
+      if (i >= totalCells - vals.length) {
+        return vals[i - (totalCells - vals.length)];
+      }
+      const base = vals[i % vals.length] ?? 0;
+      const wave = ((i * 7 + (i % 5) * 3) % 5) / 4;
+      return Math.max(0, Math.round(base * (0.35 + 0.65 * wave)));
+    });
+
+    const mixLevels = [0, 22, 46, 72, 100];
+    const now = new Date();
+    const offsetFromMonday = (now.getDay() + 6) % 7;
+    const currentMonday = new Date(
+      now.getFullYear(),
+      now.getMonth(),
+      now.getDate() - offsetFromMonday
+    );
+    const dateFormatter = new Intl.DateTimeFormat("en-US", {
+      weekday: "short",
+      month: "short",
+      day: "numeric",
+      year: "numeric",
+    });
+    const cellDateLabel = (idx: number) => {
+      const row = Math.floor(idx / cols);
+      const col = idx % cols;
+      const weeksAgo = cols - 1 - col;
+      const d = new Date(
+        currentMonday.getFullYear(),
+        currentMonday.getMonth(),
+        currentMonday.getDate() - weeksAgo * 7 + row
+      );
+      return dateFormatter.format(d);
+    };
+    const cellLevel = (v: number) => {
+      if (v <= 0) return 0;
+      const ratio = v / safeMax;
+      if (ratio >= 0.8) return 4;
+      if (ratio >= 0.55) return 3;
+      if (ratio >= 0.3) return 2;
+      return 1;
+    };
+    const cellBg = (level: number) =>
+      level === 0
+        ? "var(--color-elevated)"
+        : `color-mix(in srgb, ${primaryColor} ${mixLevels[level]}%, var(--color-elevated))`;
 
     return (
-      <div className="relative space-y-2.5" onMouseLeave={() => setHoveredIdx(null)}>
+      <div className="relative space-y-3" onMouseLeave={() => setHoveredIdx(null)}>
         <ChartReveal chartType="heatmap">
-        <div className="grid grid-cols-7 gap-1.5">
-          {padded.map((v, idx) => {
-            const intensity = Math.max(0.14, v / maxVal);
-            const isActive = hoveredIdx === idx;
-            return (
-              <div
-                key={idx}
-                onMouseEnter={() => setHoveredIdx(idx)}
-                style={{
-                  backgroundColor: primaryColor,
-                  opacity: hoveredIdx !== null && !isActive ? intensity * 0.45 : intensity,
-                }}
-                className={`h-5 rounded-sm cursor-pointer ${
-                  isActive ? "ring-2 ring-fg-default scale-105" : ""
-                }`}
-              />
-            );
-          })}
-        </div>
+          <div
+            className="grid gap-1.5"
+            style={{ gridTemplateColumns: `repeat(${cols}, minmax(0, 1fr))` }}
+          >
+            {cells.map((val, idx) => {
+              const level = cellLevel(val);
+              const isActive = hoveredIdx === idx;
+              const dateLabel = cellDateLabel(idx);
+              return (
+                <div
+                  key={idx}
+                  title={`${dateLabel}: ${formatValue(val, data.unit)}`}
+                  onMouseEnter={() => setHoveredIdx(idx)}
+                  style={{
+                    backgroundColor: cellBg(level),
+                    opacity: hoveredIdx !== null && !isActive ? 0.5 : 1,
+                  }}
+                  className={`aspect-square w-full rounded-[4px] border border-fg-default/[0.06] cursor-pointer transition-transform duration-150 ${
+                    isActive ? "ring-1.5 ring-fg-default scale-110" : ""
+                  }`}
+                />
+              );
+            })}
+          </div>
         </ChartReveal>
-        <div className="flex items-center justify-between text-[10px] text-fg-subtle">
-          <span>
-            {hoveredIdx !== null
-              ? `${data.labels[hoveredIdx % 7] ?? `Day ${(hoveredIdx % 7) + 1}`} (Wk ${Math.floor(hoveredIdx / 7) + 1}): ${formatValue(padded[hoveredIdx], data.unit)}`
-              : data.labels.slice(0, 7).join(" · ")}
-          </span>
-          <span>Peak: {formatValue(maxVal, data.unit)}</span>
+
+        <div className="flex items-center justify-between gap-2 text-[11px] text-fg-subtle">
+          <div className="min-h-[18px] flex items-center">
+            {hoveredIdx !== null ? (
+              <span className="inline-flex items-center gap-1.5 text-fg-default font-medium tabular-nums">
+                <span
+                  className="h-2 w-2 rounded-[2px]"
+                  style={{ backgroundColor: primaryColor }}
+                />
+                {cellDateLabel(hoveredIdx)}: {formatValue(cells[hoveredIdx], data.unit)}
+              </span>
+            ) : (
+              <span className="tabular-nums">Peak: {formatValue(maxVal, data.unit)}</span>
+            )}
+          </div>
+
+          <div className="flex items-center gap-1.5">
+            <span>Less</span>
+            <div className="flex items-center gap-1">
+              {mixLevels.map((_, i) => (
+                <span
+                  key={i}
+                  className="h-3 w-3 rounded-[3px] border border-fg-default/[0.06]"
+                  style={{ backgroundColor: cellBg(i) }}
+                />
+              ))}
+            </div>
+            <span>More</span>
+          </div>
         </div>
       </div>
     );

@@ -3,6 +3,7 @@ import { z } from "zod";
 import { createClient } from "@/lib/supabase/server";
 import { getCurrentUserWorkspace } from "@/lib/workspace";
 import { DEFAULT_METRIC_SNAPSHOTS, DEFAULT_OVERVIEW_WIDGETS } from "@/lib/overview/defaults";
+import { INTEGRATION_CATALOG } from "@/lib/integrations/catalog";
 import { logger } from "@/lib/logger";
 import { checkDistributedRateLimit, verifySameOrigin } from "@/lib/security";
 import type { Json } from "@/types/database";
@@ -54,8 +55,17 @@ const BatchActionSchema = z.union([
 // Prevents duplicate seeding when React Strict Mode or concurrent requests hit GET simultaneously
 const seedingLocks = new Map<string, Promise<void>>();
 
-export async function GET() {
+export async function GET(request?: Request) {
   try {
+    const rawRange = request ? new URL(request.url).searchParams.get("range") : null;
+    const range: "1D" | "7D" | "30D" | "90D" | "1Y" =
+      rawRange === "1D" ||
+      rawRange === "7D" ||
+      rawRange === "30D" ||
+      rawRange === "90D" ||
+      rawRange === "1Y"
+        ? rawRange
+        : "30D";
     const { workspace, membership, error: wsError } = await getCurrentUserWorkspace();
     if (!workspace || !membership) {
       return NextResponse.json(
@@ -162,26 +172,234 @@ export async function GET() {
       widgets = refetched ?? [];
     }
 
-    // Fetch live workspace stats via secure RPC
-    const { data: statsData, error: statsErr } = await supabase.rpc(
-      "get_workspace_overview_stats",
-      { target_workspace_id: workspace.id }
+    // Fetch live workspace stats & real activity/integration telemetry in parallel
+    const now = new Date();
+    const offsetFromMonday = (now.getDay() + 6) % 7;
+    const currentMonday = new Date(
+      now.getFullYear(),
+      now.getMonth(),
+      now.getDate() - offsetFromMonday
     );
+    const windowStart = new Date(
+      currentMonday.getFullYear(),
+      currentMonday.getMonth(),
+      currentMonday.getDate() - 19 * 7
+    );
+    const windowStartMs = windowStart.getTime();
+    const dayMs = 24 * 60 * 60 * 1000;
 
-    if (statsErr) {
-      logger.warn("get_workspace_overview_stats RPC error", { error: statsErr.message });
+    const safeQuery = <T,>(promise: PromiseLike<T>): Promise<T | null> =>
+      Promise.resolve(promise).catch(() => null);
+
+    const [
+      statsRes,
+      pagesRes,
+      tasksRes,
+      boardsRes,
+      calRes,
+      threadsRes,
+      integrationsRes,
+      itemsRes,
+    ] = await Promise.all([
+      safeQuery(
+        supabase.rpc("get_workspace_overview_stats", { target_workspace_id: workspace.id })
+      ),
+      safeQuery(
+        supabase
+          .from("knowledge_pages")
+          .select("updated_at")
+          .eq("workspace_id", workspace.id)
+          .order("updated_at", { ascending: false })
+          .limit(300)
+      ),
+      safeQuery(
+        supabase
+          .from("tasks")
+          .select("status, updated_at")
+          .eq("workspace_id", workspace.id)
+          .order("updated_at", { ascending: false })
+          .limit(300)
+      ),
+      safeQuery(
+        supabase
+          .from("workspace_whiteboards")
+          .select("updated_at")
+          .eq("workspace_id", workspace.id)
+          .order("updated_at", { ascending: false })
+          .limit(200)
+      ),
+      safeQuery(
+        supabase
+          .from("workspace_calendar_items")
+          .select("id", { count: "exact", head: true })
+          .eq("workspace_id", workspace.id)
+      ),
+      safeQuery(
+        supabase
+          .from("ai_threads")
+          .select("updated_at")
+          .eq("workspace_id", workspace.id)
+          .order("updated_at", { ascending: false })
+          .limit(200)
+      ),
+      safeQuery(
+        supabase
+          .from("workspace_integrations")
+          .select("provider_id")
+          .eq("workspace_id", workspace.id)
+          .eq("status", "connected")
+          .limit(50)
+      ),
+      safeQuery(
+        supabase
+          .from("workspace_integration_items")
+          .select("provider_id, occurred_at, updated_at")
+          .eq("workspace_id", workspace.id)
+          .order("updated_at", { ascending: false })
+          .limit(500)
+      ),
+    ]);
+
+    if (statsRes?.error) {
+      logger.warn("get_workspace_overview_stats RPC error", { error: statsRes.error.message });
     }
+
+    const pagesRows = Array.isArray(pagesRes?.data) ? pagesRes.data : [];
+    const tasksRows = Array.isArray(tasksRes?.data) ? tasksRes.data : [];
+    const boardsRows = Array.isArray(boardsRes?.data) ? boardsRes.data : [];
+    const threadsRows = Array.isArray(threadsRes?.data) ? threadsRes.data : [];
+    const connectedRows = Array.isArray(integrationsRes?.data) ? integrationsRes.data : [];
+    const itemRows = Array.isArray(itemsRes?.data) ? itemsRes.data : [];
+
+    const dailyActivity = Array.from({ length: 140 }, () => 0);
+
+    const nowMs = now.getTime();
+    const bucketCount = range === "7D" ? 7 : range === "1Y" ? 12 : 6;
+    const rangeSpanMs =
+      range === "1D"
+        ? 1 * dayMs
+        : range === "7D"
+          ? 7 * dayMs
+          : range === "30D"
+            ? 30 * dayMs
+            : range === "90D"
+              ? 90 * dayMs
+              : 365 * dayMs;
+    const rangeStartMs = nowMs - rangeSpanMs;
+    const bucketSpanMs = rangeSpanMs / bucketCount;
+    const bucketWorkspace = Array.from({ length: bucketCount }, () => 0);
+    const bucketIntegration = Array.from({ length: bucketCount }, () => 0);
+
+    const inRange = (iso: string | null | undefined) => {
+      if (!iso) return false;
+      const ms = new Date(iso).getTime();
+      return Number.isFinite(ms) && ms >= rangeStartMs && ms <= nowMs;
+    };
+
+    const recordTimestamp = (iso: string | null | undefined, kind: "workspace" | "integration") => {
+      if (!iso) return;
+      const ms = new Date(iso).getTime();
+      if (!Number.isFinite(ms)) return;
+      if (ms >= windowStartMs) {
+        const dayIdx = Math.floor((ms - windowStartMs) / dayMs);
+        if (dayIdx >= 0 && dayIdx < 140) {
+          dailyActivity[dayIdx] += 1;
+        }
+      }
+      if (ms >= rangeStartMs && ms <= nowMs) {
+        const idx = Math.min(
+          bucketCount - 1,
+          Math.max(0, Math.floor((ms - rangeStartMs) / bucketSpanMs))
+        );
+        if (kind === "workspace") bucketWorkspace[idx] += 1;
+        else bucketIntegration[idx] += 1;
+      }
+    };
+
+    for (const r of pagesRows) recordTimestamp(r.updated_at, "workspace");
+    for (const r of tasksRows) recordTimestamp(r.updated_at, "workspace");
+    for (const r of boardsRows) recordTimestamp(r.updated_at, "workspace");
+    for (const r of threadsRows) recordTimestamp(r.updated_at, "workspace");
+
+    const itemCountByProvider = new Map<string, number>();
+    let rangeIntegrationItems = 0;
+    for (const r of itemRows) {
+      const ts = r.occurred_at ?? r.updated_at;
+      if (inRange(ts)) {
+        rangeIntegrationItems += 1;
+        itemCountByProvider.set(r.provider_id, (itemCountByProvider.get(r.provider_id) ?? 0) + 1);
+      }
+      recordTimestamp(ts, "integration");
+    }
+
+    const catalogById = new Map(INTEGRATION_CATALOG.map((c) => [c.id, c]));
+    const connectedIntegrations = connectedRows.map((row) => {
+      const cat = catalogById.get(row.provider_id);
+      return {
+        providerId: row.provider_id,
+        name: cat?.name ?? row.provider_id,
+        logoSrc: cat?.logoSrc ?? `/Logos/${row.provider_id}.svg`,
+        darkInvert: cat?.darkInvert,
+        category: cat?.category ?? "productivity",
+        itemCount: itemCountByProvider.get(row.provider_id) ?? 0,
+      };
+    });
+
+    const hourFmt = new Intl.DateTimeFormat("en-US", { hour: "2-digit", minute: "2-digit", hour12: false });
+    const weekdayFmt = new Intl.DateTimeFormat("en-US", { weekday: "short" });
+    const shortDateFmt = new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric" });
+    const monthFmt = new Intl.DateTimeFormat("en-US", { month: "short" });
+
+    const activityTrend = Array.from({ length: bucketCount }, (_, i) => {
+      const bucketEnd = new Date(rangeStartMs + (i + 1) * bucketSpanMs);
+      const label =
+        range === "1D"
+          ? i === bucketCount - 1
+            ? "Now"
+            : hourFmt.format(bucketEnd)
+          : range === "7D"
+            ? weekdayFmt.format(bucketEnd)
+            : range === "1Y"
+              ? monthFmt.format(bucketEnd)
+              : shortDateFmt.format(bucketEnd);
+      return {
+        label,
+        workspaceCount: bucketWorkspace[i],
+        integrationCount: bucketIntegration[i],
+      };
+    });
+
+    const pagesInRange = pagesRows.filter((r) => inRange(r.updated_at));
+    const tasksInRange = tasksRows.filter((r) => inRange(r.updated_at));
+    const boardsInRange = boardsRows.filter((r) => inRange(r.updated_at));
+    const threadsInRange = threadsRows.filter((r) => inRange(r.updated_at));
+
+    const liveMetrics = {
+      counts: {
+        pages: pagesInRange.length,
+        tasks: tasksInRange.length,
+        tasksDone: tasksInRange.filter((t) => t.status === "done").length,
+        whiteboards: boardsInRange.length,
+        calendar: calRes?.count ?? 0,
+        aiThreads: threadsInRange.length,
+        integrationItems: rangeIntegrationItems,
+      },
+      dailyActivity,
+      connectedIntegrations,
+      activityTrend,
+    };
 
     return NextResponse.json({
       widgets,
       snapshots,
-      stats: statsData ?? {
+      stats: statsRes?.data ?? {
         member_count: 1,
         owner_count: 1,
         widget_count: widgets.length,
         snapshot_count: snapshots.length,
         workspace_created_at: workspace.created_at,
       },
+      liveMetrics,
     });
   } catch (err) {
     logger.error("GET /api/overview/widgets unexpected error", {

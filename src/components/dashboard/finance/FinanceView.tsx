@@ -22,6 +22,7 @@ import {
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { FastSpinner, ScrollReveal, ShimmerSkeleton } from "@/components/motion";
+import { useNotifications } from "@/components/notifications/NotificationProvider";
 import { WidgetChartRenderer } from "@/components/dashboard/overview/WidgetChartRenderer";
 import { WidgetStudioModal } from "@/components/dashboard/overview/WidgetStudioModal";
 import { RevenueCalendarWidget } from "./RevenueCalendarWidget";
@@ -162,8 +163,11 @@ export function FinanceView({ onCountChange }: { onCountChange?: (count: number)
   const [snapshots, setSnapshots] = useState<MetricSnapshot[]>([]);
   const [stats, setStats] = useState<WorkspaceOverviewStats>(DEFAULT_STATS);
   const [loading, setLoading] = useState(true);
+  const { notify } = useNotifications();
   const [error, setError] = useState<string | null>(null);
-  const [actionError, setActionError] = useState<string | null>(null);
+  const setActionError = (msg: string | null) => {
+    if (msg) notify({ title: msg, tone: "error" });
+  };
 
   const [activeTab, setActiveTab] = useState<"all" | "invoice" | "transaction" | "order">("all");
   const [providerFilter, setProviderFilter] = useState<string>("all");
@@ -513,12 +517,6 @@ export function FinanceView({ onCountChange }: { onCountChange?: (count: number)
           )}
         </div>
       </ScrollReveal>
-
-      {actionError && (
-        <div className="rounded-xl border border-rose-500/30 bg-rose-500/10 px-4 py-2 text-xs text-rose-400">
-          {actionError}
-        </div>
-      )}
 
       {/* Overdue Invoices Alert Banner */}
       {(summary?.overdueInvoices?.length ?? 0) > 0 && (

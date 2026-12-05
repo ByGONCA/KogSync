@@ -29,11 +29,23 @@ const UpsertVisibilityRuleSchema = z.object({
 
 export async function GET() {
   try {
-    const access = await getWorkspaceAccessContext();
+    const access = await getWorkspaceAccessContext({ includeOwnerRules: true });
     if (!access.workspace || !access.membership) {
       return NextResponse.json(
         { error: access.error === "Unauthorized" ? "Unauthorized" : "Workspace not found" },
         { status: access.error === "Unauthorized" ? 401 : 404 }
+      );
+    }
+
+    const rate = await checkDistributedRateLimit(
+      `workspace:visibility:get:${access.membership.user_id}`,
+      120,
+      60 * 1000
+    );
+    if (!rate.allowed) {
+      return NextResponse.json(
+        { error: "Too many requests" },
+        { status: 429, headers: { "Retry-After": String(rate.retryAfterSeconds) } }
       );
     }
 
@@ -52,16 +64,19 @@ export async function GET() {
       visibleFinanceTabs[tab.key] = canAccessTarget(access, "finance_tab", tab.key);
     }
 
-    return NextResponse.json({
-      isOwner: access.isOwner,
-      permissions: Array.from(access.permissions),
-      rules: hasPermission(access, "manage:roles") ? access.rules : [],
-      resolved: {
-        modules: visibleModules,
-        integrations: visibleIntegrations,
-        financeTabs: visibleFinanceTabs,
+    return NextResponse.json(
+      {
+        isOwner: access.isOwner,
+        permissions: Array.from(access.permissions),
+        rules: hasPermission(access, "manage:roles") ? access.rules : [],
+        resolved: {
+          modules: visibleModules,
+          integrations: visibleIntegrations,
+          financeTabs: visibleFinanceTabs,
+        },
       },
-    });
+      { headers: { "Cache-Control": "private, max-age=15, stale-while-revalidate=30" } }
+    );
   } catch (err) {
     logger.error("Unexpected error in GET /api/workspace/visibility", {
       error: err instanceof Error ? err.message : String(err),

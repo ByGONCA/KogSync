@@ -135,6 +135,8 @@ export function TopBar({
         }))
       : rawSubTabs;
   const activeTabLabel = subTabs.find((t) => t.id === activeSubTab)?.label || meta.title;
+  const showSubBar =
+    subTabs.length > 0 && (!isOverviewFamily || subTabs.length > 1 || editMode);
 
   const renderBreadcrumbs = () => {
     if (!breadcrumbs || breadcrumbs.length === 0) return null;
@@ -261,6 +263,37 @@ export function TopBar({
         </div>
 
         <div className="flex items-center gap-2">
+          {isOverviewFamily && !showSubBar && onChangeOverviewRange && (
+            <div className="hidden sm:flex items-center gap-1.5 mr-1">
+              <div className="flex items-center gap-0.5 rounded-lg border border-border-subtle bg-elevated p-0.5 text-[11px]">
+                {(["1D", "7D", "30D", "90D", "1Y"] as const).map((r) => (
+                  <button
+                    key={r}
+                    type="button"
+                    onClick={() => onChangeOverviewRange(r)}
+                    className={`rounded-md px-2 py-0.5 font-medium transition cursor-pointer ${
+                      overviewRange === r
+                        ? "bg-surface text-fg-default shadow-xs"
+                        : "text-fg-subtle hover:text-fg-default"
+                    }`}
+                  >
+                    {r}
+                  </button>
+                ))}
+              </div>
+              {onRefreshOverview && (
+                <button
+                  type="button"
+                  onClick={onRefreshOverview}
+                  title="Refresh live data"
+                  aria-label="Refresh live data"
+                  className="flex h-7 w-7 items-center justify-center rounded-lg border border-border-subtle bg-elevated text-fg-muted hover:text-fg-default transition cursor-pointer"
+                >
+                  <RefreshCw className="h-3 w-3" />
+                </button>
+              )}
+            </div>
+          )}
           {isOverviewFamily && onToggleEditMode && (
             <Button
               type="button"
@@ -303,8 +336,8 @@ export function TopBar({
         </div>
       </div>
 
-      {/* Sub-navigation Bar */}
-      {subTabs.length > 0 && (
+      {/* Sub-navigation Bar (shown when multiple tabs exist or in Edit mode) */}
+      {showSubBar && (
         <div className="flex items-center justify-between border-t border-border-subtle px-5 md:px-6 py-1.5 overflow-x-auto">
           <div className="flex items-center gap-1">
             {subTabs.map((tab) => {

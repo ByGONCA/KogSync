@@ -10,6 +10,7 @@ import React, {
 } from "react";
 import {
   AlertCircle,
+  AlertTriangle,
   ArrowUpRight,
   Check,
   CheckCircle2,
@@ -26,7 +27,7 @@ import { useTheme } from "@/components/theme/ThemeProvider";
 import { gsap } from "@/components/motion";
 import type { InboxItem } from "@/components/dashboard/InboxView";
 
-export type ToastTone = "success" | "error" | "info";
+export type ToastTone = "success" | "error" | "warning" | "info";
 
 export interface ToastNotification {
   id: string;
@@ -136,19 +137,34 @@ export function NotificationProvider({
     [scheduleTimer]
   );
 
+  const lastToastRef = useRef<{ key: string; at: number; id: string } | null>(null);
+
   const notify = useCallback(
-    ({ title, message, tone = "success", durationMs = 3400 }: NotifyInput) => {
-      const id = `toast-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+    ({ title, message, tone = "success", durationMs }: NotifyInput) => {
+      const resolvedDuration =
+        durationMs ?? (tone === "error" || tone === "warning" ? 5000 : 3400);
+      const dedupeKey = `${tone}:${title}:${message ?? ""}`;
+      const now = Date.now();
+      if (
+        lastToastRef.current &&
+        lastToastRef.current.key === dedupeKey &&
+        now - lastToastRef.current.at < 800
+      ) {
+        return lastToastRef.current.id;
+      }
+
+      const id = `toast-${now}-${Math.random().toString(36).slice(2, 7)}`;
+      lastToastRef.current = { key: dedupeKey, at: now, id };
       const next: ToastNotification = {
         id,
         title,
         message,
         tone,
-        durationMs,
-        createdAt: Date.now(),
+        durationMs: resolvedDuration,
+        createdAt: now,
       };
       setToasts((prev) => [...prev.slice(-3), next]);
-      scheduleTimer(id, durationMs);
+      scheduleTimer(id, resolvedDuration);
       return id;
     },
     [scheduleTimer]
@@ -285,6 +301,50 @@ export function NotificationProvider({
     >
       {children}
 
+      {/* Mobile-only floating toast fallback (desktop uses SidebarNotificationDock) */}
+      {toasts.length > 0 && (
+        <div
+          aria-live="polite"
+          className="md:hidden fixed bottom-3 left-3 right-3 z-50 flex flex-col gap-2 pointer-events-none"
+        >
+          {toasts.slice(-2).map((toast) => (
+            <div
+              key={toast.id}
+              role="status"
+              className={`pointer-events-auto flex items-start gap-2.5 rounded-2xl border bg-white dark:bg-[#0d0d10] p-3 shadow-xl ${
+                toast.tone === "error"
+                  ? "border-rose-500/40"
+                  : toast.tone === "warning"
+                    ? "border-amber-500/40"
+                    : toast.tone === "success"
+                      ? "border-emerald-500/35"
+                      : "border-border-subtle"
+              }`}
+            >
+              <div className="mt-0.5 shrink-0">
+                <ToastToneIcon tone={toast.tone} />
+              </div>
+              <div className="min-w-0 flex-1">
+                <p className="break-words text-xs font-semibold leading-snug text-fg-default">{toast.title}</p>
+                {toast.message && (
+                  <p className="mt-0.5 break-words text-[11px] leading-snug text-fg-muted">
+                    {toast.message}
+                  </p>
+                )}
+              </div>
+              <button
+                type="button"
+                aria-label="Dismiss notification"
+                onClick={() => dismissToast(toast.id)}
+                className="shrink-0 rounded-md p-0.5 text-fg-subtle hover:bg-elevated hover:text-fg-default cursor-pointer"
+              >
+                <X strokeWidth={1.6} className="h-3.5 w-3.5" />
+              </button>
+            </div>
+          ))}
+        </div>
+      )}
+
       {/* Centered Inbox Notification Detail Modal */}
       {selectedInboxItem && (
         <div
@@ -292,25 +352,22 @@ export function NotificationProvider({
           role="dialog"
           aria-modal="true"
           aria-labelledby="inbox-modal-title"
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-[2px] p-4"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4"
           onClick={closeModal}
         >
           <div
             ref={modalRef}
             onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-lg overflow-hidden rounded-2xl border border-border-strong/70 bg-surface/95 backdrop-blur-xl shadow-[0_24px_64px_-16px_rgba(0,0,0,0.65),inset_0_1px_0_rgba(255,255,255,0.08)]"
+            className="w-full max-w-lg overflow-hidden rounded-2xl border border-border-strong/70 bg-white dark:bg-[#0d0d10] shadow-[0_24px_64px_-16px_rgba(0,0,0,0.65),inset_0_1px_0_rgba(255,255,255,0.08)]"
           >
             {/* Header */}
             <div className="flex items-start justify-between gap-3 px-5 pt-5 pb-4">
               <div className="flex items-start gap-3.5 min-w-0">
-                <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-border-subtle bg-elevated text-fg-default shadow-xs">
+                <div className="mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center text-fg-default">
                   <CategoryIcon strokeWidth={1.6} className="h-4.5 w-4.5" />
                 </div>
                 <div className="min-w-0">
                   <div className="flex flex-wrap items-center gap-2">
-                    <span className="rounded-md border border-border-subtle bg-elevated px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-fg-muted">
-                      {selectedInboxItem.tag}
-                    </span>
                     <span className="inline-flex items-center gap-1 text-[11px] text-fg-subtle">
                       <Clock strokeWidth={1.6} className="h-3 w-3" />
                       {selectedInboxItem.time}
@@ -343,36 +400,9 @@ export function NotificationProvider({
             </div>
 
             {/* Body */}
-            <div className="px-5 pb-5 space-y-3">
+            <div className="px-5 pb-5">
               <div className="rounded-xl border border-border-subtle bg-elevated/45 p-4 text-xs leading-relaxed text-fg-default">
                 {selectedInboxItem.summary}
-              </div>
-
-              <div className="grid grid-cols-3 gap-2 rounded-xl border border-border-subtle bg-elevated/25 px-3.5 py-2.5 text-[11px]">
-                <div>
-                  <span className="block text-[10px] uppercase tracking-wider text-fg-subtle">
-                    Category
-                  </span>
-                  <span className="mt-0.5 block font-medium capitalize text-fg-default">
-                    {selectedInboxItem.category}
-                  </span>
-                </div>
-                <div>
-                  <span className="block text-[10px] uppercase tracking-wider text-fg-subtle">
-                    Received
-                  </span>
-                  <span className="mt-0.5 block font-medium text-fg-default">
-                    {selectedInboxItem.time}
-                  </span>
-                </div>
-                <div>
-                  <span className="block text-[10px] uppercase tracking-wider text-fg-subtle">
-                    Reference
-                  </span>
-                  <span className="mt-0.5 block font-mono text-fg-muted">
-                    #{selectedInboxItem.id}
-                  </span>
-                </div>
               </div>
             </div>
 
@@ -451,10 +481,13 @@ export function useNotifications() {
 
 export function ToastToneIcon({ tone }: { tone: ToastTone }) {
   if (tone === "error") {
-    return <AlertCircle strokeWidth={1.6} className="h-4 w-4 shrink-0 text-fg-default" />;
+    return <AlertCircle strokeWidth={1.6} className="h-4 w-4 shrink-0 text-rose-500" />;
+  }
+  if (tone === "warning") {
+    return <AlertTriangle strokeWidth={1.6} className="h-4 w-4 shrink-0 text-amber-500" />;
   }
   if (tone === "info") {
     return <Info strokeWidth={1.6} className="h-4 w-4 shrink-0 text-fg-muted" />;
   }
-  return <CheckCircle2 strokeWidth={1.6} className="h-4 w-4 shrink-0 text-fg-default" />;
+  return <CheckCircle2 strokeWidth={1.6} className="h-4 w-4 shrink-0 text-emerald-500" />;
 }

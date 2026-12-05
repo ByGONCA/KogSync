@@ -1,0 +1,49 @@
+# KogSync
+
+> Your workspace. One connected brain.
+
+KogSync is a context intelligence and knowledge synchronization platform currently in development and preparing for its Beta phase.
+
+## What KogSync Is
+
+Knowledge is scattered across tools, documents, and conversations. KogSync brings it together into one connected context layer — ready for people and AI agents.
+
+KogSync is not a standalone AI model or generic chatbot. It is a knowledge and context layer designed around four core pillars:
+
+1. **Knowledge Synchronization** — Connect external sources alongside KogSync's native workspace notes and keep information aligned as it changes.
+2. **Knowledge Relationships & Organization** — Connect documents, project references, and discussions into meaningful relationship graphs.
+3. **Context Workspace** — Group relevant documents, notes, and source provenance into focused context spaces.
+4. **AI Contextual Processing** — Prepare scoped, source-attributed context for AI providers and agents under explicit user control.
+
+## Ecosystem & Integrations
+
+### Product & Engineering Sources
+- **In Active Development:** GitHub, Linear, Slack, Discord, Figma, KogSync Native Notes
+- **Planned:** Cursor, Supabase, Vercel
+
+### Ads, Analytics & Automation
+- **In Active Development:** Google Analytics, Google Ads, Meta Ads, Webhooks, Zapier
+- **Planned:** TikTok Ads, PostHog, n8n
+
+### Finance, Billing & Revenue Sources
+- **In Active Development:** Stripe, Lemon Squeezy, Paddle, RevenueCat, QuickBooks, Xero, Shopify
+- **Planned:** Whop, App Store
+
+### Downstream AI Providers (User-Controlled Consumption)
+- OpenAI, Anthropic, Google Gemini, Mistral AI, DeepSeek, Grok (xAI)
+
+## Privacy & Control
+
+- **Explicit Authorization:** Sources are only connected through deliberate user authorization.
+- **Controlled Boundaries:** Workspace boundaries keep personal and team knowledge separated.
+- **User-Controlled AI Access:** Users choose what prepared context is shared with any AI provider.
+
+## Beta Status & Early Access
+
+- **Status:** In development (Beta preparation).
+- **Early Access:** Visitors can request early access on the public landing page (`/`).
+
+## Access Scope for Automated Crawlers & AI Assistants
+
+- Publicly readable: `/` and `/llms.txt`
+- Restricted / Private: All application, authentication, and API routes are private and disallowed from indexing.

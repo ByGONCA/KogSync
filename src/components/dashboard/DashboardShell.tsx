@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import dynamic from "next/dynamic";
 import { usePathname, useRouter } from "next/navigation";
 import {
   BookOpen,
@@ -25,20 +26,30 @@ import {
 import { useTheme } from "@/components/theme/ThemeProvider";
 import { VelaSidebar } from "./VelaSidebar";
 import { TopBar, type TopBarBreadcrumb } from "./TopBar";
-import { AskHomeView } from "./AskHomeView";
-import { AnalyticsView } from "./AnalyticsView";
 import { INITIAL_INBOX_ITEMS, type InboxItem } from "./InboxView";
 import { NotificationProvider } from "@/components/notifications/NotificationProvider";
-import { EmailsView } from "./emails/EmailsView";
-import { CalendarView } from "./calendar/CalendarView";
-import { TasksView } from "./TasksView";
-import { WhiteboardsWorkspace } from "./whiteboards/WhiteboardsWorkspace";
-import { SettingsHealthView } from "./SettingsHealthView";
-import { FinanceView } from "./finance/FinanceView";
-import { CommandPalette } from "./CommandPalette";
-import { KnowledgeBrowserView } from "./knowledge/KnowledgeBrowserView";
 import { KnowledgeModals, type KnowledgeModalState } from "./knowledge/KnowledgeModals";
 import { INITIAL_KNOWLEDGE_FOLDERS, INITIAL_KNOWLEDGE_PAGES } from "./knowledge/knowledgeData";
+
+const AskHomeView = dynamic(() => import("./AskHomeView").then((m) => m.AskHomeView), { ssr: false });
+const AnalyticsView = dynamic(() => import("./AnalyticsView").then((m) => m.AnalyticsView), { ssr: false });
+const EmailsView = dynamic(() => import("./emails/EmailsView").then((m) => m.EmailsView), { ssr: false });
+const CalendarView = dynamic(() => import("./calendar/CalendarView").then((m) => m.CalendarView), { ssr: false });
+const TasksView = dynamic(() => import("./TasksView").then((m) => m.TasksView), { ssr: false });
+const WhiteboardsWorkspace = dynamic(
+  () => import("./whiteboards/WhiteboardsWorkspace").then((m) => m.WhiteboardsWorkspace),
+  { ssr: false }
+);
+const SettingsHealthView = dynamic(
+  () => import("./SettingsHealthView").then((m) => m.SettingsHealthView),
+  { ssr: false }
+);
+const FinanceView = dynamic(() => import("./finance/FinanceView").then((m) => m.FinanceView), { ssr: false });
+const CommandPalette = dynamic(() => import("./CommandPalette").then((m) => m.CommandPalette), { ssr: false });
+const KnowledgeBrowserView = dynamic(
+  () => import("./knowledge/KnowledgeBrowserView").then((m) => m.KnowledgeBrowserView),
+  { ssr: false }
+);
 import { DEFAULT_KEYBINDS, matchesCombo } from "@/lib/platform";
 import { pathToView, VIEW_TO_PATH } from "@/lib/routes";
 import type { KnowledgeFolder, KnowledgeLocation, KnowledgePage } from "./knowledge/types";
@@ -174,10 +185,22 @@ export function DashboardShell({
   const [knowledgeModal, setKnowledgeModal] = useState<KnowledgeModalState>(null);
   const idSeq = useRef(1);
   const previousViewRef = useRef<DashboardViewId>("dashboard");
+  const knowledgeLoadedRef = useRef(false);
+
+  const needsKnowledgeData =
+    commandOpen ||
+    activeView === "notes" ||
+    activeView === "documents" ||
+    activeView === "collections" ||
+    activeView === "workflows" ||
+    activeView === "meetings" ||
+    activeView === "contracts";
 
   useEffect(() => {
+    if (!needsKnowledgeData || knowledgeLoadedRef.current) return;
     let active = true;
-    void fetch("/api/knowledge", { cache: "no-store" })
+    const controller = new AbortController();
+    void fetch("/api/knowledge", { cache: "no-store", signal: controller.signal })
       .then((r) => (r.ok ? r.json() : null))
       .then(
         (
@@ -207,6 +230,7 @@ export function DashboardShell({
           } | null
         ) => {
           if (!active || !data) return;
+          knowledgeLoadedRef.current = true;
           if (Array.isArray(data.folders)) {
             setFolders(
               data.folders.map((f) => ({
@@ -240,11 +264,14 @@ export function DashboardShell({
           }
         }
       )
-      .catch(() => {});
+      .catch(() => {
+        // Leave knowledgeLoadedRef.current false so it retries when reopened
+      });
     return () => {
       active = false;
+      controller.abort();
     };
-  }, []);
+  }, [needsKnowledgeData]);
 
   const handleSelectView = useCallback(
     (view: DashboardViewId) => {

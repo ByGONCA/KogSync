@@ -15,7 +15,10 @@ import type { DashboardSubTab, OverviewTab } from "./types";
 import { Button } from "@/components/ui/button";
 import { HoldButton } from "@/components/ui/hold-button";
 import { ScrollReveal, ShimmerSkeleton } from "@/components/motion";
-import { WidgetChartRenderer } from "./overview/WidgetChartRenderer";
+import {
+  resolveWidgetIntegrationLogos,
+  WidgetChartRenderer,
+} from "./overview/WidgetChartRenderer";
 import { WidgetStudioModal } from "./overview/WidgetStudioModal";
 import type {
   FinanceSummaryWidgetData,
@@ -26,6 +29,7 @@ import type {
   WidgetConfig,
   WidgetDataSource,
   WidgetType,
+  WorkspaceLiveMetrics,
   WorkspaceOverviewStats,
 } from "./overview/types";
 
@@ -73,10 +77,11 @@ export function AnalyticsView({
   const [studioOpen, setStudioOpen] = useState(false);
   const [editingWidget, setEditingWidget] = useState<OverviewWidget | null>(null);
   const [financeData, setFinanceData] = useState<FinanceSummaryWidgetData | null>(null);
+  const [liveMetrics, setLiveMetrics] = useState<WorkspaceLiveMetrics | null>(null);
 
   useEffect(() => {
     let active = true;
-    fetch("/api/finance/summary", { cache: "no-store" })
+    fetch(`/api/finance/summary?range=${encodeURIComponent(range)}`, { cache: "no-store" })
       .then((r) => (r.ok ? r.json() : null))
       .then((data) => {
         if (active && data) setFinanceData(data);
@@ -85,7 +90,7 @@ export function AnalyticsView({
     return () => {
       active = false;
     };
-  }, [refreshTick]);
+  }, [range, refreshTick]);
 
   const activeCategory = String(activeSubTab || "overview");
   const activeCategoryLabel =
@@ -95,7 +100,9 @@ export function AnalyticsView({
     setLoading(true);
     setFetchError(null);
     try {
-      const res = await fetch("/api/overview/widgets", { cache: "no-store" });
+      const res = await fetch(`/api/overview/widgets?range=${encodeURIComponent(range)}`, {
+        cache: "no-store",
+      });
       if (!res.ok) {
         const body = await res.json().catch(() => ({}));
         throw new Error(body.error || `Failed to load overview (${res.status})`);
@@ -104,12 +111,13 @@ export function AnalyticsView({
       setWidgets(data.widgets ?? []);
       setSnapshots(data.snapshots ?? []);
       setStats(data.stats ?? DEFAULT_STATS);
+      setLiveMetrics(data.liveMetrics ?? null);
     } catch (err) {
       setFetchError(err instanceof Error ? err.message : "Failed to load overview");
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [range]);
 
   useEffect(() => {
     loadOverview();
@@ -347,11 +355,39 @@ export function AnalyticsView({
                     {widget.title}
                   </h2>
                   {widget.subtitle && (
-                    <p className="mt-0.5 truncate text-[11px] text-white/50">
+                    <p className="mt-0.5 truncate text-[11px] text-fg-subtle">
                       {widget.subtitle}
                     </p>
                   )}
                 </div>
+
+                {/* Corner Integration Logos (when not editing) */}
+                {!editMode && (() => {
+                  const logos = resolveWidgetIntegrationLogos(widget, financeData, liveMetrics);
+                  if (logos.length === 0) return null;
+                  return (
+                    <div
+                      className="flex items-center gap-1.5 shrink-0 pt-0.5"
+                      title={logos.map((l) => l.name).join(", ")}
+                    >
+                      {logos.slice(0, 3).map((logo) => (
+                        <img
+                          key={logo.providerId}
+                          src={logo.logoSrc}
+                          alt={logo.name}
+                          className={`h-4 w-4 object-contain ${
+                            logo.darkInvert ? "dark:invert" : ""
+                          }`}
+                        />
+                      ))}
+                      {logos.length > 3 && (
+                        <span className="text-[10px] font-semibold text-fg-subtle">
+                          +{logos.length - 3}
+                        </span>
+                      )}
+                    </div>
+                  );
+                })()}
 
                 {/* Controls appear ONLY in Edit Mode */}
                 {editMode && (
@@ -421,6 +457,7 @@ export function AnalyticsView({
                 stats={stats}
                 rangeOverride={range}
                 financeData={financeData}
+                liveMetrics={liveMetrics}
               />
             </div>
             </ScrollReveal>
@@ -438,6 +475,7 @@ export function AnalyticsView({
           snapshots={snapshots}
           stats={stats}
           financeData={financeData}
+          liveMetrics={liveMetrics}
           onClose={() => {
             setStudioOpen(false);
             setEditingWidget(null);
