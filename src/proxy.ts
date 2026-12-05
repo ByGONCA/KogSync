@@ -66,10 +66,42 @@ export async function proxy(request: NextRequest) {
   }
 
   const path = request.nextUrl.pathname;
+  const isAppAccessEnabled = process.env.ENABLE_APP_ACCESS === "true";
+
+  // Pre-launch lockdown: block all non-waitlist APIs and app/auth/share routes unless explicitly enabled
+  if (!isAppAccessEnabled) {
+    if (path.startsWith("/api/") && path !== "/api/waitlist") {
+      return applySecurityHeaders(
+        new NextResponse("Not Found", { status: 404 }),
+        csp
+      );
+    }
+
+    const isLockedRoute =
+      path === "/login" ||
+      path === "/signup" ||
+      path === "/share" ||
+      path.startsWith("/share/") ||
+      PROTECTED_APP_PATHS.some(
+        (p) => path === p || path.startsWith(`${p}/`)
+      );
+
+    if (isLockedRoute) {
+      const url = request.nextUrl.clone();
+      url.pathname = "/";
+      url.search = "";
+      return applySecurityHeaders(NextResponse.redirect(url), csp);
+    }
+  }
 
   // API routes enforce fail-closed supabase.auth.getUser() in their own handlers.
   // Skipping updateSession() on /api/* avoids 2-3x redundant Auth round-trips per API request.
   if (path.startsWith("/api/")) {
+    return applySecurityHeaders(NextResponse.next({ request }), csp);
+  }
+
+  // In pre-launch showcase mode, avoid unnecessary Supabase session round-trips on public routes
+  if (!isAppAccessEnabled) {
     return applySecurityHeaders(NextResponse.next({ request }), csp);
   }
 
