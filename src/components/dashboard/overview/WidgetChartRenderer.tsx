@@ -4,6 +4,7 @@ import React, { useState } from "react";
 import Link from "next/link";
 import { Plug, Plus } from "lucide-react";
 import { ChartReveal } from "@/components/motion";
+import { computeDonutSegments } from "./donutGeometry";
 import { RevenueCalendarWidget } from "@/components/dashboard/finance/RevenueCalendarWidget";
 import { INTEGRATION_CATALOG } from "@/lib/integrations/catalog";
 import {
@@ -1158,25 +1159,18 @@ export function WidgetChartRenderer({
   if (widget.widget_type === "donut") {
     const vals = primarySeries.values;
     const total = vals.reduce((a, b) => a + b, 0) || 1;
-    const segments = vals.reduce<
-      { label: string; value: number; pct: number; color: string; offset: number }[]
-    >((acc, val, idx) => {
-      const pct = (val / total) * 100;
-      const offset = acc.length === 0 ? 0 : acc[acc.length - 1].offset + acc[acc.length - 1].pct;
-      const color = WIDGET_ACCENT_HEX[WIDGET_ACCENT_PALETTE[idx % WIDGET_ACCENT_PALETTE.length]];
-      acc.push({
-        label: data.labels[idx] ?? `Item ${idx + 1}`,
-        value: val,
-        pct,
-        color,
-        offset,
-      });
-      return acc;
-    }, []);
-
-    const activeSeg = hoveredIdx !== null ? segments[hoveredIdx] : null;
     const radius = 14;
     const circumference = 2 * Math.PI * radius;
+    const segments = computeDonutSegments({
+      values: vals,
+      labels: data.labels,
+      colors: vals.map(
+        (_, idx) => WIDGET_ACCENT_HEX[WIDGET_ACCENT_PALETTE[idx % WIDGET_ACCENT_PALETTE.length]]
+      ),
+      circumference,
+    });
+
+    const activeSeg = hoveredIdx !== null ? segments[hoveredIdx] : null;
 
     return (
       <div
@@ -1195,12 +1189,9 @@ export function WidgetChartRenderer({
               strokeWidth="2.8"
             />
             {segments.map((seg, idx) => {
+              if (seg.segLen <= 0) return null;
               const isDimmed = hoveredIdx !== null && hoveredIdx !== idx;
               const isActive = hoveredIdx === idx;
-              const rawLen = (seg.pct / 100) * circumference;
-              const capGap = segments.length > 1 ? 3.8 : 0;
-              const segLen = Math.max(1, rawLen - capGap);
-              const segOffset = (seg.offset / 100) * circumference + capGap / 2;
               return (
                 <g key={seg.label} onMouseEnter={() => setHoveredIdx(idx)} className="cursor-pointer">
                   <circle
@@ -1211,8 +1202,8 @@ export function WidgetChartRenderer({
                     stroke={seg.color}
                     strokeWidth={isActive ? "3.2" : "2.8"}
                     strokeLinecap="round"
-                    strokeDasharray={`${segLen} ${circumference}`}
-                    strokeDashoffset={-segOffset}
+                    strokeDasharray={`${seg.segLen} ${circumference}`}
+                    strokeDashoffset={-seg.segOffset}
                     opacity={isDimmed ? 0.22 : 1}
                     style={{
                       filter: isActive ? `drop-shadow(0 0 6px ${seg.color}99)` : undefined,
@@ -1261,7 +1252,7 @@ export function WidgetChartRenderer({
                   <span className="font-semibold text-fg-default">
                     {formatValue(seg.value, data.unit)}
                   </span>
-                  <span className="text-fg-subtle w-8 text-right">{Math.round(seg.pct)}%</span>
+                  <span className="text-fg-subtle w-8 text-right">{seg.displayPct}%</span>
                 </span>
               </div>
             );

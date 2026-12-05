@@ -311,7 +311,7 @@ export function NotificationProvider({
             <div
               key={toast.id}
               role="status"
-              className={`pointer-events-auto flex items-start gap-2.5 rounded-2xl border bg-[#f8f9fb] dark:bg-[#14161b] p-3 shadow-xl ${
+              className={`pointer-events-auto flex items-start gap-2.5 rounded-2xl border bg-white dark:bg-[#0d0d10] p-3 shadow-xl ${
                 toast.tone === "error"
                   ? "border-rose-500/40"
                   : toast.tone === "warning"
@@ -325,9 +325,9 @@ export function NotificationProvider({
                 <ToastToneIcon tone={toast.tone} />
               </div>
               <div className="min-w-0 flex-1">
-                <p className="truncate text-xs font-semibold text-fg-default">{toast.title}</p>
+                <p className="break-words text-xs font-semibold leading-snug text-fg-default">{toast.title}</p>
                 {toast.message && (
-                  <p className="mt-0.5 text-[11px] leading-snug text-fg-muted line-clamp-2">
+                  <p className="mt-0.5 break-words text-[11px] leading-snug text-fg-muted">
                     {toast.message}
                   </p>
                 )}
@@ -358,7 +358,7 @@ export function NotificationProvider({
           <div
             ref={modalRef}
             onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-lg overflow-hidden rounded-2xl border border-border-strong/70 bg-[#f8f9fb] dark:bg-[#14161b] shadow-[0_24px_64px_-16px_rgba(0,0,0,0.65),inset_0_1px_0_rgba(255,255,255,0.08)]"
+            className="w-full max-w-lg overflow-hidden rounded-2xl border border-border-strong/70 bg-white dark:bg-[#0d0d10] shadow-[0_24px_64px_-16px_rgba(0,0,0,0.65),inset_0_1px_0_rgba(255,255,255,0.08)]"
           >
             {/* Header */}
             <div className="flex items-start justify-between gap-3 px-5 pt-5 pb-4">
@@ -368,9 +368,6 @@ export function NotificationProvider({
                 </div>
                 <div className="min-w-0">
                   <div className="flex flex-wrap items-center gap-2">
-                    <span className="rounded-md border border-border-subtle bg-elevated px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-fg-muted">
-                      {selectedInboxItem.tag}
-                    </span>
                     <span className="inline-flex items-center gap-1 text-[11px] text-fg-subtle">
                       <Clock strokeWidth={1.6} className="h-3 w-3" />
                       {selectedInboxItem.time}
@@ -403,36 +400,9 @@ export function NotificationProvider({
             </div>
 
             {/* Body */}
-            <div className="px-5 pb-5 space-y-3">
+            <div className="px-5 pb-5">
               <div className="rounded-xl border border-border-subtle bg-elevated/45 p-4 text-xs leading-relaxed text-fg-default">
                 {selectedInboxItem.summary}
-              </div>
-
-              <div className="grid grid-cols-3 gap-2 rounded-xl border border-border-subtle bg-elevated/25 px-3.5 py-2.5 text-[11px]">
-                <div>
-                  <span className="block text-[10px] uppercase tracking-wider text-fg-subtle">
-                    Category
-                  </span>
-                  <span className="mt-0.5 block font-medium capitalize text-fg-default">
-                    {selectedInboxItem.category}
-                  </span>
-                </div>
-                <div>
-                  <span className="block text-[10px] uppercase tracking-wider text-fg-subtle">
-                    Received
-                  </span>
-                  <span className="mt-0.5 block font-medium text-fg-default">
-                    {selectedInboxItem.time}
-                  </span>
-                </div>
-                <div>
-                  <span className="block text-[10px] uppercase tracking-wider text-fg-subtle">
-                    Reference
-                  </span>
-                  <span className="mt-0.5 block font-mono text-fg-muted">
-                    #{selectedInboxItem.id}
-                  </span>
-                </div>
               </div>
             </div>
 

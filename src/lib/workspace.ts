@@ -1,3 +1,4 @@
+import { cache } from "react";
 import { createClient } from "@/lib/supabase/server";
 import type { Workspace, WorkspaceMembership } from "@/types/database";
 
@@ -8,11 +9,11 @@ export interface UserWorkspaceContext {
 }
 
 /**
- * Server-side workspace resolver (single-trip joined query).
+ * Server-side workspace resolver (single-trip joined query, memoized per request).
  * Strictly verifies authenticated user's workspace membership from PostgreSQL.
  * Never trusts client-supplied workspace IDs.
  */
-export async function getCurrentUserWorkspace(): Promise<UserWorkspaceContext> {
+export const getCurrentUserWorkspace = cache(async (): Promise<UserWorkspaceContext> => {
   const supabase = await createClient();
   const {
     data: { user },
@@ -61,4 +62,4 @@ export async function getCurrentUserWorkspace(): Promise<UserWorkspaceContext> {
     workspace: joinedWorkspace as Workspace,
     membership,
   };
-}
+});

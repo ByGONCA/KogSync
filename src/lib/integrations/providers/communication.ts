@@ -268,8 +268,8 @@ export async function syncDiscord(ctx: ProviderSyncContext): Promise<SyncBatchRe
     };
   }
 
-  for (const g of guildList.slice(0, 5)) {
-    if (!g.id) continue;
+  const guildResults = await mapWithConcurrency(guildList.slice(0, 5), 3, async (g) => {
+    if (!g.id) return [] as NormalizedIntegrationItem[];
     try {
       const channels = await fetchIntegrationJson<DiscordChannel[]>(
         `${DISCORD_ORIGIN}/api/v10/guilds/${encodeURIComponent(g.id)}/channels`,
@@ -284,8 +284,8 @@ export async function syncDiscord(ctx: ProviderSyncContext): Promise<SyncBatchRe
       const textChannels = (Array.isArray(channels) ? channels : []).filter(
         (c) => c.id && (c.type === 0 || c.type === 5)
       );
-      for (const ch of textChannels.slice(0, 5)) {
-        if (!ch.id) continue;
+      const channelBatches = await mapWithConcurrency(textChannels.slice(0, 5), 4, async (ch) => {
+        if (!ch.id) return [] as NormalizedIntegrationItem[];
         try {
           const msgs = await fetchIntegrationJson<DiscordMessage[]>(
             `${DISCORD_ORIGIN}/api/v10/channels/${encodeURIComponent(ch.id)}/messages?limit=10`,
@@ -297,37 +297,51 @@ export async function syncDiscord(ctx: ProviderSyncContext): Promise<SyncBatchRe
               headers: { "User-Agent": DISCORD_UA },
             }
           );
+          const batch: NormalizedIntegrationItem[] = [];
           for (const m of Array.isArray(msgs) ? msgs.slice(0, 5) : []) {
             if (!m.id) continue;
             const authorRaw = m.author?.global_name || m.author?.username || null;
-            items.push({
+            batch.push({
               externalId: `msg:${ch.id}:${m.id}`,
               resourceType: "chat_message",
               title: stripHtmlToText(`${g.name || "Server"} / #${ch.name || "channel"}`, 500) || "Discord channel",
               excerpt: stripHtmlToText(m.content || ch.topic || "Discord message", 1400) || "Discord message",
               sourceUrl: sanitizeSourceUrl(
-                `https://discord.com/channels/${encodeURIComponent(g.id)}/${encodeURIComponent(
+                `https://discord.com/channels/${encodeURIComponent(g.id!)}/${encodeURIComponent(
                   ch.id
                 )}/${encodeURIComponent(m.id)}`
               ),
               authorOrSender: authorRaw ? stripHtmlToText(authorRaw, 320) || null : null,
               occurredAt: m.timestamp ?? null,
               visibility: "workspace",
-              metadata: { guildId: g.id, channelId: ch.id },
+              metadata: { guildId: g.id ?? null, channelId: ch.id },
             });
           }
+          return batch;
         } catch (err) {
           if (!(err instanceof IntegrationApiError && err.permissionDenied)) {
             throw err;
           }
+          return [] as NormalizedIntegrationItem[];
         }
-      }
+      });
+      return channelBatches.flatMap((r) => {
+        if (r.status === "rejected") throw r.reason;
+        return r.value;
+      });
     } catch (err) {
       if (!(err instanceof IntegrationApiError && err.permissionDenied)) {
         throw err;
       }
+      return [] as NormalizedIntegrationItem[];
     }
-  }
+  });
+  items.push(
+    ...guildResults.flatMap((r) => {
+      if (r.status === "rejected") throw r.reason;
+      return r.value;
+    })
+  );
 
   return { items, deletedExternalIds: [], nextCursor: null };
 }

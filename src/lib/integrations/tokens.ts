@@ -230,7 +230,8 @@ export async function getValidIntegrationToken(params: {
       await supabase
         .from("workspace_integrations")
         .update({
-          status: refreshed.reconnectRequired ? "expired" : "error",
+          // Only demote status on permanent auth revocation; preserve "connected" on transient 5xx/timeouts.
+          ...(refreshed.reconnectRequired ? { status: "expired" as const } : {}),
           last_error: (refreshed.error || "Token refresh failed").slice(0, 500),
           updated_at: now,
         })

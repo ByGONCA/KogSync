@@ -46,6 +46,18 @@ export async function GET() {
       );
     }
 
+    const rate = await checkDistributedRateLimit(
+      `integrations:ai-keys:get:${membership.user_id}`,
+      120,
+      60 * 1000
+    );
+    if (!rate.allowed) {
+      return NextResponse.json(
+        { error: "Too many requests" },
+        { status: 429, headers: { "Retry-After": String(rate.retryAfterSeconds) } }
+      );
+    }
+
     const supabase = await createClient();
     const { data, error } = await supabase
       .from("workspace_ai_credentials")

@@ -91,7 +91,8 @@ export async function GET(req: Request) {
       .from("workspace_integrations")
       .select("provider_id")
       .eq("workspace_id", workspace.id)
-      .eq("status", "connected");
+      .eq("status", "connected")
+      .limit(50);
 
     if (connErr) {
       logger.error("Failed to verify connected integrations", { error: connErr.message });

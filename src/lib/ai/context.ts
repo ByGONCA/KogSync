@@ -297,6 +297,7 @@ export async function buildWorkspaceGroundingContext(
           .select("provider_id")
           .eq("workspace_id", workspaceId)
           .eq("status", "connected")
+          .limit(50)
       ).catch(() => ({ data: [] as Array<{ provider_id: string }>, error: null }));
 
   const connectedProviderIds = Array.isArray(connectedRes?.data)

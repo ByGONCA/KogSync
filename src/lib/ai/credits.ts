@@ -402,20 +402,14 @@ export async function recordAiUsageExecution(params: {
         : null,
   };
 
-  // Prevent out-of-order writes from overwriting an already completed execution
-  const { data: existing } = await client
-    .from("ai_usage_executions")
-    .select("status")
-    .eq("id", params.executionId)
-    .maybeSingle();
-
-  if (existing?.status === "completed") {
-    return;
-  }
-
+  // Single-trip upsert: terminal statuses always update; non-terminal ("pending"/"streaming")
+  // only insert if absent so out-of-order writes cannot overwrite completed/failed executions.
   const { error } = await client
     .from("ai_usage_executions")
-    .upsert(payload, { onConflict: "id" });
+    .upsert(payload, {
+      onConflict: "id",
+      ignoreDuplicates: params.status === "pending" || params.status === "streaming",
+    });
 
   if (error) {
     logger.error("Failed to record ai_usage_executions", {

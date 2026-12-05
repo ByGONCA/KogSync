@@ -1,21 +1,32 @@
-import { NextResponse } from "next/server";
-import { createClient as createAdminClient } from "@supabase/supabase-js";
+import { after, NextResponse } from "next/server";
+import { createClient as createAdminClient, type SupabaseClient } from "@supabase/supabase-js";
 import type { Database } from "@/types/database";
 import { logger } from "@/lib/logger";
-import { checkDistributedRateLimit } from "@/lib/security";
+import { checkDistributedRateLimit, getTrustedClientIpFromHeaders } from "@/lib/security";
+import { mapWithConcurrency } from "@/lib/integrations/concurrency";
 import { syncWorkspaceIntegration } from "@/lib/integrations/sync";
 import {
   isSupportedWebhookProvider,
   verifyProviderWebhookSignature,
 } from "@/lib/integrations/webhooks";
 
-function getAdminClient() {
+export const maxDuration = 60;
+
+let cachedWebhookAdmin: SupabaseClient<Database> | null = null;
+let cachedWebhookAdminKey = "";
+
+function getAdminClient(): SupabaseClient<Database> | null {
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
   const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
   if (!url || !serviceKey) return null;
-  return createAdminClient<Database>(url, serviceKey, {
-    auth: { persistSession: false, autoRefreshToken: false },
-  });
+  const cacheKey = `${url}:${serviceKey}`;
+  if (!cachedWebhookAdmin || cachedWebhookAdminKey !== cacheKey) {
+    cachedWebhookAdmin = createAdminClient<Database>(url, serviceKey, {
+      auth: { persistSession: false, autoRefreshToken: false },
+    });
+    cachedWebhookAdminKey = cacheKey;
+  }
+  return cachedWebhookAdmin;
 }
 
 export async function POST(
@@ -28,8 +39,8 @@ export async function POST(
       return NextResponse.json({ error: "Unsupported webhook provider" }, { status: 404 });
     }
 
-    const ip = req.headers.get("x-forwarded-for")?.split(",")[0]?.trim() || "unknown";
-    const rate = await checkDistributedRateLimit(`webhook:${provider}:${ip}`, 120, 60 * 1000);
+    const ip = getTrustedClientIpFromHeaders(req.headers);
+    const rate = await checkDistributedRateLimit(`webhook:${provider}:${ip}`, 240, 60 * 1000);
     if (!rate.allowed) {
       return NextResponse.json({ error: "Too many webhook requests" }, { status: 429 });
     }
@@ -107,19 +118,28 @@ export async function POST(
       return NextResponse.json({ error: "Lookup failed" }, { status: 500 });
     }
 
-    let synced = 0;
-    for (const target of targets ?? []) {
-      if (!target.updated_by) continue;
-      const outcome = await syncWorkspaceIntegration({
-        supabase: admin,
-        workspaceId: target.workspace_id,
-        providerId: provider,
-        userId: target.updated_by,
+    const validTargets = (targets ?? []).filter((t) => Boolean(t.updated_by));
+    if (validTargets.length > 0) {
+      after(async () => {
+        try {
+          await mapWithConcurrency(validTargets, 5, async (target) => {
+            await syncWorkspaceIntegration({
+              supabase: admin,
+              workspaceId: target.workspace_id,
+              providerId: provider,
+              userId: target.updated_by!,
+            });
+          });
+        } catch (bgErr) {
+          logger.error("Background webhook sync failed", {
+            provider,
+            error: bgErr instanceof Error ? bgErr.message : String(bgErr),
+          });
+        }
       });
-      if (outcome.ok) synced += 1;
     }
 
-    return NextResponse.json({ received: true, synced });
+    return NextResponse.json({ received: true, queued: validTargets.length }, { status: 202 });
   } catch (err) {
     logger.error("Unexpected error in provider webhook handler", {
       error: err instanceof Error ? err.message : String(err),

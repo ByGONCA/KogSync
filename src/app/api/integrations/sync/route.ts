@@ -31,7 +31,9 @@ export async function POST(req: Request) {
 
     let nonOwnerFinanceOnly = false;
     if (membership.role !== "owner") {
-      const access = await getWorkspaceAccessContext().catch(() => null);
+      const access = await getWorkspaceAccessContext({
+        workspaceContext: { workspace, membership },
+      }).catch(() => null);
       const canManageIntegrations = Boolean(access && !access.error && hasPermission(access, "manage:integrations"));
       const canSyncFinance = Boolean(access && !access.error && hasPermission(access, "finance:sync"));
       if (!canManageIntegrations && !canSyncFinance) {

@@ -57,6 +57,18 @@ export async function GET() {
       );
     }
 
+    const rate = await checkDistributedRateLimit(
+      `workspace:roles:get:${access.membership.user_id}`,
+      120,
+      60 * 1000
+    );
+    if (!rate.allowed) {
+      return NextResponse.json(
+        { error: "Too many requests" },
+        { status: 429, headers: { "Retry-After": String(rate.retryAfterSeconds) } }
+      );
+    }
+
     const supabase = await createClient();
     const [rolesRes, membersRes, memberRolesRes] = await Promise.all([
       supabase

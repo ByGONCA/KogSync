@@ -872,6 +872,7 @@ export function AskHomeView({
       abortControllerRef.current?.abort();
       providersAbortRef.current?.abort();
       creditsAbortRef.current?.abort();
+      threadDetailAbortRef.current?.abort();
     };
   }, []);
 
@@ -1002,6 +1003,8 @@ export function AskHomeView({
 
   const threadsAbortRef = useRef<AbortController | null>(null);
 
+  const threadDetailAbortRef = useRef<AbortController | null>(null);
+
   const loadThreads = useCallback(async () => {
     threadsAbortRef.current?.abort();
     const controller = new AbortController();
@@ -1009,7 +1012,7 @@ export function AskHomeView({
 
     setLoadingThreads(true);
     try {
-      const res = await fetch("/api/ai/threads", {
+      const res = await fetch("/api/ai/threads?includeMessages=false", {
         cache: "no-store",
         signal: controller.signal,
       });
@@ -1235,6 +1238,8 @@ export function AskHomeView({
     requestSeqRef.current += 1;
     abortControllerRef.current?.abort();
     abortControllerRef.current = null;
+    threadDetailAbortRef.current?.abort();
+    threadDetailAbortRef.current = null;
     sendingRef.current = false;
     setSending(false);
     setStreamingContent("");
@@ -1247,9 +1252,11 @@ export function AskHomeView({
   };
 
   const handleSelectThread = (thread: HistoryThread) => {
-    requestSeqRef.current += 1;
+    const seq = (requestSeqRef.current += 1);
     abortControllerRef.current?.abort();
     abortControllerRef.current = null;
+    threadDetailAbortRef.current?.abort();
+    threadDetailAbortRef.current = null;
     sendingRef.current = false;
     setSending(false);
     setStreamingContent("");
@@ -1262,6 +1269,37 @@ export function AskHomeView({
     setMessages(thread.messages);
     setErrorMsg(null);
     setLastFailedPrompt(null);
+
+    if (thread.messages.length === 0) {
+      const controller = new AbortController();
+      threadDetailAbortRef.current = controller;
+      void fetch(`/api/ai/threads/${thread.id}`, {
+        cache: "no-store",
+        signal: controller.signal,
+      })
+        .then(async (r) => {
+          if (!r.ok) {
+            throw new Error(`HTTP ${r.status}`);
+          }
+          return (await r.json()) as { messages?: ApiMessageRecord[] };
+        })
+        .then((data) => {
+          if (controller.signal.aborted || seq !== requestSeqRef.current) return;
+          const loaded = (data.messages ?? []).map(mapApiMessage);
+          setHistoryThreads((cur) =>
+            cur.map((t) => (t.id === thread.id ? { ...t, messages: loaded } : t))
+          );
+          setMessages(loaded);
+        })
+        .catch((err) => {
+          if (controller.signal.aborted || (err instanceof DOMException && err.name === "AbortError")) {
+            return;
+          }
+          if (seq === requestSeqRef.current) {
+            setErrorMsg("Failed to load conversation messages.");
+          }
+        });
+    }
   };
 
   const handleDeleteThread = async (threadId: string) => {

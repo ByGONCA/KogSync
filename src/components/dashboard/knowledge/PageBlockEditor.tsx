@@ -486,6 +486,7 @@ export function PageBlockEditor({
     `${page.title}\0${serializeBlocksToMarkdown(parseMarkdownToBlocks(initialContent))}`
   );
   const saveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const draftTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const latestStateRef = useRef({ title, blocks, pageId: page.id });
   latestStateRef.current = { title, blocks, pageId: page.id };
 
@@ -666,6 +667,10 @@ export function PageBlockEditor({
       }
 
       const signature = `${activeTitle}\0${serialized}`;
+      if (draftTimerRef.current) {
+        clearTimeout(draftTimerRef.current);
+        draftTimerRef.current = null;
+      }
       if (signature === lastSavedSignatureRef.current) {
         setSaveStatus("saved");
         try {
@@ -711,14 +716,20 @@ export function PageBlockEditor({
 
     setSaveStatus((prev) => (prev === "saving" ? prev : "dirty"));
 
-    try {
-      sessionStorage.setItem(
-        getDraftKey(page.id),
-        JSON.stringify({ title: cleanTitle, content: serializedContent })
-      );
-    } catch {
-      // ignore storage quota
+    if (draftTimerRef.current) {
+      clearTimeout(draftTimerRef.current);
     }
+    draftTimerRef.current = setTimeout(() => {
+      draftTimerRef.current = null;
+      try {
+        sessionStorage.setItem(
+          getDraftKey(page.id),
+          JSON.stringify({ title: cleanTitle, content: serializedContent })
+        );
+      } catch {
+        // ignore storage quota
+      }
+    }, 400);
 
     if (saveTimerRef.current) {
       clearTimeout(saveTimerRef.current);
@@ -729,6 +740,10 @@ export function PageBlockEditor({
     }, 1800);
 
     return () => {
+      if (draftTimerRef.current) {
+        clearTimeout(draftTimerRef.current);
+        draftTimerRef.current = null;
+      }
       if (saveTimerRef.current) {
         clearTimeout(saveTimerRef.current);
       }
@@ -740,37 +755,51 @@ export function PageBlockEditor({
     const onKeyDown = (e: KeyboardEvent) => {
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "s") {
         e.preventDefault();
+        if (draftTimerRef.current) {
+          clearTimeout(draftTimerRef.current);
+          draftTimerRef.current = null;
+        }
         if (saveTimerRef.current) clearTimeout(saveTimerRef.current);
         void persistNow();
       }
     };
-    const onPageHide = () => {
+    const flushDraftAndKeepalive = () => {
       const cleanTitle = latestStateRef.current.title.trim() || "Untitled";
       const serialized = serializeBlocksToMarkdown(latestStateRef.current.blocks);
       const signature = `${cleanTitle}\0${serialized}`;
-      if (
-        signature !== lastSavedSignatureRef.current &&
-        getUtf8ByteLength(serialized) <= PAGE_CONTENT_MAX_BYTES &&
-        !hasForbiddenDataUri(serialized)
-      ) {
-        void fetch(`/api/knowledge/pages/${latestStateRef.current.pageId}`, {
-          method: "PATCH",
-          headers: { "Content-Type": "application/json" },
-          keepalive: true,
-          body: JSON.stringify({
-            title: cleanTitle,
-            content: serialized,
-            excerpt: extractPlainExcerpt(serialized, 240),
-          }),
-        }).catch(() => {});
+      if (signature !== lastSavedSignatureRef.current) {
+        try {
+          sessionStorage.setItem(
+            getDraftKey(latestStateRef.current.pageId),
+            JSON.stringify({ title: cleanTitle, content: serialized })
+          );
+        } catch {
+          // ignore storage quota
+        }
+        if (
+          getUtf8ByteLength(serialized) <= PAGE_CONTENT_MAX_BYTES &&
+          !hasForbiddenDataUri(serialized)
+        ) {
+          void fetch(`/api/knowledge/pages/${latestStateRef.current.pageId}`, {
+            method: "PATCH",
+            headers: { "Content-Type": "application/json" },
+            keepalive: true,
+            body: JSON.stringify({
+              title: cleanTitle,
+              content: serialized,
+              excerpt: extractPlainExcerpt(serialized, 240),
+            }),
+          }).catch(() => {});
+        }
       }
     };
 
     window.addEventListener("keydown", onKeyDown);
-    window.addEventListener("pagehide", onPageHide);
+    window.addEventListener("pagehide", flushDraftAndKeepalive);
     return () => {
+      flushDraftAndKeepalive();
       window.removeEventListener("keydown", onKeyDown);
-      window.removeEventListener("pagehide", onPageHide);
+      window.removeEventListener("pagehide", flushDraftAndKeepalive);
     };
   }, [persistNow]);
 

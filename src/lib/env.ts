@@ -75,6 +75,10 @@ export const envSchema = z.object({
   SHOPIFY_API_KEY: z.string().optional(),
   SHOPIFY_API_SECRET: z.string().optional(),
 
+  // Distributed Rate Limiting (Optional; Upstash Redis REST)
+  UPSTASH_REDIS_REST_URL: z.string().url().optional(),
+  UPSTASH_REDIS_REST_TOKEN: z.string().optional(),
+
   // Email & Maintenance
   RESEND_API_KEY: z.string().optional(),
   EMAIL_FROM: z.string().optional(),
@@ -137,6 +141,8 @@ export function getEnv(): Env & { activeSupabaseKey: string; activeEncryptionKey
     SHOPIFY_API_SECRET: process.env.SHOPIFY_API_SECRET,
     RESEND_API_KEY: process.env.RESEND_API_KEY,
     EMAIL_FROM: process.env.EMAIL_FROM,
+    UPSTASH_REDIS_REST_URL: process.env.UPSTASH_REDIS_REST_URL,
+    UPSTASH_REDIS_REST_TOKEN: process.env.UPSTASH_REDIS_REST_TOKEN,
     CRON_SECRET: process.env.CRON_SECRET,
     INTERNAL_MAINTENANCE_SECRET: process.env.INTERNAL_MAINTENANCE_SECRET,
     FEATURE_FLAG_PUBLIC_API_ENABLED: process.env.FEATURE_FLAG_PUBLIC_API_ENABLED,

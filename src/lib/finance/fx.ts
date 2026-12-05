@@ -1,7 +1,23 @@
-import type { SupabaseClient } from "@supabase/supabase-js";
+import { createClient as createSupabaseClient, type SupabaseClient } from "@supabase/supabase-js";
 import type { Database } from "@/types/database";
 
 const FX_CACHE_TTL_MS = 12 * 60 * 60 * 1000;
+let cachedFxAdmin: SupabaseClient<Database> | null = null;
+let cachedFxAdminKey = "";
+
+function getFxAdminClient(): SupabaseClient<Database> | null {
+  const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
+  const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
+  if (!url || !serviceKey) return null;
+  const cacheKey = `${url}:${serviceKey}`;
+  if (!cachedFxAdmin || cachedFxAdminKey !== cacheKey) {
+    cachedFxAdmin = createSupabaseClient<Database>(url, serviceKey, {
+      auth: { persistSession: false, autoRefreshToken: false },
+    });
+    cachedFxAdminKey = cacheKey;
+  }
+  return cachedFxAdmin;
+}
 
 export type FxMode = "auto" | "manual" | "off";
 
@@ -75,12 +91,35 @@ export async function getFxRatesToTarget(params: {
       const fromData = (await resFrom.json()) as {
         rates?: Record<string, number>;
       };
+      const rowsToCache: Array<{
+        base_currency: string;
+        quote_currency: string;
+        rate: number;
+        fetched_at: string;
+      }> = [];
+      const fetchedAt = new Date().toISOString();
+
       for (const [quote, targetToQuote] of Object.entries(fromData.rates ?? {})) {
         if (/^[A-Z]{3}$/.test(quote) && typeof targetToQuote === "number" && targetToQuote > 0) {
           const quoteToTarget = Number((1 / targetToQuote).toFixed(8));
           if (!(params.manualRates && params.manualRates[quote])) {
             result[quote] = quoteToTarget;
           }
+          rowsToCache.push({
+            base_currency: quote,
+            quote_currency: target,
+            rate: quoteToTarget,
+            fetched_at: fetchedAt,
+          });
+        }
+      }
+
+      if (rowsToCache.length > 0) {
+        const fxAdmin = getFxAdminClient();
+        if (fxAdmin) {
+          await fxAdmin
+            .from("fx_rate_cache")
+            .upsert(rowsToCache, { onConflict: "base_currency,quote_currency" });
         }
       }
     }

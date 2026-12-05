@@ -38,6 +38,26 @@ export interface RateLimitResult {
 }
 
 /**
+ * Extract the most trustworthy client IP from request headers.
+ * Prefers Cloudflare's verified header when origin verification is configured,
+ * then x-real-ip, then the rightmost x-forwarded-for hop.
+ */
+export function getTrustedClientIpFromHeaders(headers: Headers): string {
+  if (process.env.CLOUDFLARE_ORIGIN_VERIFY_SECRET?.trim()) {
+    const cfIp = headers.get("cf-connecting-ip")?.trim();
+    if (cfIp) return cfIp;
+  }
+  const realIp = headers.get("x-real-ip")?.trim();
+  if (realIp) return realIp;
+  const forwarded = headers.get("x-forwarded-for");
+  if (forwarded) {
+    const parts = forwarded.split(",").map((s) => s.trim()).filter(Boolean);
+    if (parts.length > 0) return parts[parts.length - 1];
+  }
+  return "unknown";
+}
+
+/**
  * Sliding-window rate limiter (in-memory, bounded) for local/test environments.
  */
 export function checkRateLimit(

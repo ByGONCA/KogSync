@@ -18,11 +18,11 @@
 - **Verify Notion Connection on Every Run**: At the start of every task or session, check Notion MCP connectivity (e.g., `API-get-self` or retrieving a canonical page).
   - If Notion MCP is disconnected or failing, attempt to diagnose/reconnect via sanctioned MCP/config paths (never bypassing permissions or auth controls).
   - If Notion access still cannot be established, **stop and report the connection error to the user immediately** so they can grant or restore access.
-- **Read Notion First & Use Throughout Development**: Before planning or making any architectural, security, database, or foundation change, every agent **must** consult KogSync's canonical Notion pages via Notion MCP (following `.agents/skills/kogsync-notion-sync/SKILL.md`):
-  - `KogSync Security & Compliance Policy` (`42002be0-ad35-817f-b334-d0a1ed819e34`)
-  - `KogSync Architecture Guide` (`42002be0-ad35-81bb-a223-ccecf620cadd`)
-  - `Project settings` (`42002be0-ad35-8175-9941-da540ad9aca2`)
-  - `KogSync AI Workflow` (`42002be0-ad35-8142-8678-d601a2034844`)
+- **Read Notion First (1-Hop Targeted Context) & Use Throughout Development**: Before planning or making any architectural, security, database, or foundation change, consult KogSync's Notion knowledge via `.agents/skills/kogsync-notion-sync/SKILL.md`. Start from **`KogSync AI - Workspace`** (`42c02be0-ad35-8051-8cad-ce7feff04058`) and read **only** the Domain Context subpage matching your task (open full canonical pages only if deeper detail is needed):
+  - `Security, Auth & RLS Context` (`42c02be0-ad35-8167-ad0a-cb6dbdb7763b`) — Auth, API routes, RLS, crypto, headers
+  - `Architecture, DB & Code Rules Context` (`42c02be0-ad35-8102-944c-e271b077699c`) — Next.js, PostgreSQL, queries, 3-tier data placement
+  - `UI, Design System & Motion Context` (`42c02be0-ad35-818c-80af-cb0d1f536b27`) — UI tokens, layout, zero-delay menus, motion
+  - `Agent Workflow, Git & MCP Context` (`42c02be0-ad35-81a7-a896-c6c472ad5480`) — Role boundaries, Git/PRs, skills, MCPs
 - **Enforce Approved Standards & Sync Conclusions**: Follow all owner-approved security, RLS, API protection, database performance/low-cost, and 3-tier data-placement rules documented in Notion and this file. Whenever a significant architectural decision, conclusion, tooling setup, or foundation milestone is completed, update the relevant canonical Notion page(s) with verified facts (never secrets).
 
 ---

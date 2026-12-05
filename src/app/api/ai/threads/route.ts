@@ -1,5 +1,7 @@
 import crypto from "node:crypto";
 import { NextResponse } from "next/server";
+
+export const maxDuration = 60;
 import { z } from "zod";
 import { createClient } from "@/lib/supabase/server";
 import { getCurrentUserWorkspace } from "@/lib/workspace";
@@ -187,7 +189,7 @@ async function persistTurn(params: {
   };
 }
 
-export async function GET() {
+export async function GET(req?: Request) {
   try {
     const { workspace, membership, error: wsError } = await getCurrentUserWorkspace();
     if (!workspace || !membership) {
@@ -209,6 +211,10 @@ export async function GET() {
       );
     }
 
+    const includeMessages = req
+      ? new URL(req.url).searchParams.get("includeMessages") !== "false"
+      : true;
+
     const supabase = await createClient();
     const threadsRes = await supabase
       .from("ai_threads")
@@ -226,7 +232,7 @@ export async function GET() {
     const threadIds = threadRows.map((t) => t.id);
 
     const messagesByThread = new Map<string, Array<Record<string, unknown>>>();
-    if (threadIds.length > 0) {
+    if (includeMessages && threadIds.length > 0) {
       const messagesRes = await supabase
         .from("ai_messages")
         .select(MESSAGE_COLUMNS)
@@ -298,6 +304,10 @@ export async function POST(req: Request) {
     }
 
     const rawInput = parsed.data;
+    const includeMessages = req
+      ? new URL(req.url).searchParams.get("includeMessages") !== "false"
+      : true;
+
     const supabase = await createClient();
 
     // Verify existing thread belongs to this workspace before resolving credentials or credits

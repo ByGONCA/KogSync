@@ -24,6 +24,7 @@ const ALLOWED_REDIRECT_PATHS = new Set([
 const OAuthStartBodySchema = z
   .object({
     shopDomain: z.string().trim().max(128).optional(),
+    environment: z.enum(["live", "sandbox"]).optional(),
     redirectAfter: z.string().trim().max(64).optional(),
     bundleEcosystem: z.enum(["google_workspace", "microsoft365"]).optional(),
   })
@@ -104,6 +105,12 @@ export async function POST(
         );
       }
       extraConfig.shopDomain = shopDomain;
+    }
+
+    if (provider === "paypal") {
+      const requestedEnv = parsedBody.success ? parsedBody.data?.environment : undefined;
+      extraConfig.environment =
+        requestedEnv ?? (process.env.PAYPAL_SANDBOX === "true" ? "sandbox" : "live");
     }
 
     const requestedBundle = parsedBody.success ? parsedBody.data?.bundleEcosystem : undefined;

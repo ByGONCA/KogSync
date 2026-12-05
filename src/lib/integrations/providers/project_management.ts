@@ -4,6 +4,7 @@ import {
   sanitizeSourceUrl,
   stripHtmlToText,
 } from "@/lib/integrations/http";
+import { mapWithConcurrency } from "@/lib/integrations/concurrency";
 import type {
   NormalizedIntegrationItem,
   ProviderSyncContext,
@@ -24,9 +25,8 @@ export async function syncAsana(ctx: ProviderSyncContext): Promise<SyncBatchResu
     allowedOrigins: [ASANA_ORIGIN],
   });
 
-  const items: NormalizedIntegrationItem[] = [];
-  for (const ws of (wsRes.data ?? []).slice(0, 3)) {
-    if (!ws.gid) continue;
+  const batches = await mapWithConcurrency((wsRes.data ?? []).slice(0, 3), 3, async (ws) => {
+    if (!ws.gid) return [] as NormalizedIntegrationItem[];
     const tasksRes = await fetchIntegrationJson<{
       data?: Array<{
         gid?: string;
@@ -48,9 +48,10 @@ export async function syncAsana(ctx: ProviderSyncContext): Promise<SyncBatchResu
       }
     );
 
+    const out: NormalizedIntegrationItem[] = [];
     for (const t of tasksRes.data ?? []) {
       if (!t.gid) continue;
-      items.push({
+      out.push({
         externalId: t.gid,
         resourceType: "task",
         title: stripHtmlToText(t.name || "Asana Task", 500) || "Asana Task",
@@ -68,9 +69,17 @@ export async function syncAsana(ctx: ProviderSyncContext): Promise<SyncBatchResu
         metadata: { workspace: ws.name ?? null, completed: Boolean(t.completed) },
       });
     }
-  }
+    return out;
+  });
 
-  return { items, deletedExternalIds: [], nextCursor: null };
+  return {
+    items: batches.flatMap((r) => {
+      if (r.status === "rejected") throw r.reason;
+      return r.value;
+    }),
+    deletedExternalIds: [],
+    nextCursor: null,
+  };
 }
 
 // ── ClickUp ─────────────────────────────────────────────────────────────────
@@ -84,9 +93,8 @@ export async function syncClickUp(ctx: ProviderSyncContext): Promise<SyncBatchRe
     allowedOrigins: [CLICKUP_ORIGIN],
   });
 
-  const items: NormalizedIntegrationItem[] = [];
-  for (const team of (teamsRes.teams ?? []).slice(0, 3)) {
-    if (!team.id) continue;
+  const batches = await mapWithConcurrency((teamsRes.teams ?? []).slice(0, 3), 3, async (team) => {
+    if (!team.id) return [] as NormalizedIntegrationItem[];
     const tasksRes = await fetchIntegrationJson<{
       tasks?: Array<{
         id?: string;
@@ -105,10 +113,11 @@ export async function syncClickUp(ctx: ProviderSyncContext): Promise<SyncBatchRe
       allowedOrigins: [CLICKUP_ORIGIN],
     });
 
+    const out: NormalizedIntegrationItem[] = [];
     for (const t of (tasksRes.tasks ?? []).slice(0, 20)) {
       if (!t.id) continue;
       const ms = t.date_updated ? Number(t.date_updated) : NaN;
-      items.push({
+      out.push({
         externalId: t.id,
         resourceType: "task",
         title: stripHtmlToText(t.name || "ClickUp Task", 500) || "ClickUp Task",
@@ -126,9 +135,17 @@ export async function syncClickUp(ctx: ProviderSyncContext): Promise<SyncBatchRe
         metadata: { teamName: team.name ?? null, status: t.status?.status ?? null },
       });
     }
-  }
+    return out;
+  });
 
-  return { items, deletedExternalIds: [], nextCursor: null };
+  return {
+    items: batches.flatMap((r) => {
+      if (r.status === "rejected") throw r.reason;
+      return r.value;
+    }),
+    deletedExternalIds: [],
+    nextCursor: null,
+  };
 }
 
 // ── Trello ──────────────────────────────────────────────────────────────────
@@ -156,40 +173,52 @@ export async function syncTrello(ctx: ProviderSyncContext): Promise<SyncBatchRes
     headers: { Authorization: trelloAuthHeader },
   });
 
-  const items: NormalizedIntegrationItem[] = [];
-  for (const b of (Array.isArray(boards) ? boards : []).slice(0, 5)) {
-    if (!b.id) continue;
-    const cards = await fetchIntegrationJson<
-      Array<{ id?: string; name?: string; desc?: string; url?: string; dateLastActivity?: string }>
-    >(
-      `${TRELLO_ORIGIN}/1/boards/${encodeURIComponent(
-        b.id
-      )}/cards?fields=name,desc,url,dateLastActivity`,
-      {
-        providerName: "Trello",
-        accessToken: "",
-        allowedOrigins: [TRELLO_ORIGIN],
-        headers: { Authorization: trelloAuthHeader },
+  const batches = await mapWithConcurrency(
+    (Array.isArray(boards) ? boards : []).slice(0, 5),
+    4,
+    async (b) => {
+      if (!b.id) return [] as NormalizedIntegrationItem[];
+      const cards = await fetchIntegrationJson<
+        Array<{ id?: string; name?: string; desc?: string; url?: string; dateLastActivity?: string }>
+      >(
+        `${TRELLO_ORIGIN}/1/boards/${encodeURIComponent(
+          b.id
+        )}/cards?fields=name,desc,url,dateLastActivity`,
+        {
+          providerName: "Trello",
+          accessToken: "",
+          allowedOrigins: [TRELLO_ORIGIN],
+          headers: { Authorization: trelloAuthHeader },
+        }
+      );
+
+      const out: NormalizedIntegrationItem[] = [];
+      for (const c of (Array.isArray(cards) ? cards : []).slice(0, 15)) {
+        if (!c.id) continue;
+        out.push({
+          externalId: c.id,
+          resourceType: "task",
+          title: stripHtmlToText(c.name || "Trello Card", 500) || "Trello Card",
+          excerpt:
+            stripHtmlToText(`Board: ${b.name || "Trello"} · ${c.desc || ""}`, 1200) ||
+            "Trello card",
+          sourceUrl: sanitizeSourceUrl(c.url ?? b.url),
+          authorOrSender: null,
+          occurredAt: c.dateLastActivity ?? b.dateLastActivity ?? null,
+          visibility: "workspace",
+          metadata: { boardId: b.id, boardName: b.name ?? null },
+        });
       }
-    );
-
-    for (const c of (Array.isArray(cards) ? cards : []).slice(0, 15)) {
-      if (!c.id) continue;
-      items.push({
-        externalId: c.id,
-        resourceType: "task",
-        title: stripHtmlToText(c.name || "Trello Card", 500) || "Trello Card",
-        excerpt:
-          stripHtmlToText(`Board: ${b.name || "Trello"} · ${c.desc || ""}`, 1200) ||
-          "Trello card",
-        sourceUrl: sanitizeSourceUrl(c.url ?? b.url),
-        authorOrSender: null,
-        occurredAt: c.dateLastActivity ?? b.dateLastActivity ?? null,
-        visibility: "workspace",
-        metadata: { boardId: b.id, boardName: b.name ?? null },
-      });
+      return out;
     }
-  }
+  );
 
-  return { items, deletedExternalIds: [], nextCursor: null };
+  return {
+    items: batches.flatMap((r) => {
+      if (r.status === "rejected") throw r.reason;
+      return r.value;
+    }),
+    deletedExternalIds: [],
+    nextCursor: null,
+  };
 }

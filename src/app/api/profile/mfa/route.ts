@@ -31,6 +31,18 @@ export async function GET() {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     }
 
+    const rate = await checkDistributedRateLimit(
+      `profile:mfa:get:${user.id}`,
+      120,
+      60 * 1000
+    );
+    if (!rate.allowed) {
+      return NextResponse.json(
+        { error: "Too many requests" },
+        { status: 429, headers: { "Retry-After": String(rate.retryAfterSeconds) } }
+      );
+    }
+
     const { data, error } = await supabase.auth.mfa.listFactors();
     if (error) {
       logger.error("Failed to list MFA factors", { error: error.message });

@@ -1219,13 +1219,15 @@ export function SettingsHealthView({
   const handleStartOAuth = async (
     providerId: string,
     shopDomain?: string,
-    bundleEcosystem?: "google_workspace" | "microsoft365"
+    bundleEcosystem?: "google_workspace" | "microsoft365",
+    environment?: string
   ) => {
     setSaveError(null);
     try {
       const payload: Record<string, string> = {};
       if (shopDomain) payload.shopDomain = shopDomain;
       if (bundleEcosystem) payload.bundleEcosystem = bundleEcosystem;
+      if (environment) payload.environment = environment.trim().toLowerCase();
       const res = await fetch(`/api/integrations/oauth/${encodeURIComponent(providerId)}/start`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -1676,7 +1678,11 @@ export function SettingsHealthView({
           <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-fg-subtle" />
           <input
             ref={searchInputRef}
-            type="text"
+            type="search"
+            name="settings-quick-search"
+            autoComplete="off"
+            data-1p-ignore="true"
+            data-lpignore="true"
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
             placeholder="Quick search"
@@ -4154,7 +4160,11 @@ export function SettingsHealthView({
                   <div className="relative w-full sm:w-56">
                     <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-fg-subtle" />
                     <input
-                      type="text"
+                      type="search"
+                      name="integration-search"
+                      autoComplete="off"
+                      data-1p-ignore="true"
+                      data-lpignore="true"
                       value={integrationQuery}
                       onChange={(e) => setIntegrationQuery(e.target.value)}
                       placeholder="Search apps & AI providers..."
@@ -4574,7 +4584,11 @@ export function SettingsHealthView({
                                         </label>
                                         <input
                                           id={`int-${app.id}-secret`}
+                                          name={`int-${app.id}-secret`}
                                           type="password"
+                                          autoComplete="new-password"
+                                          data-1p-ignore="true"
+                                          data-lpignore="true"
                                           value={integrationSecretDraft}
                                           onChange={(e) => setIntegrationSecretDraft(e.target.value)}
                                           placeholder={app.keyPlaceholder || "Paste token..."}
@@ -4585,18 +4599,28 @@ export function SettingsHealthView({
                                     )}
                                     <div className="flex items-center justify-between gap-2">
                                       <div className="flex items-center gap-1.5">
-                                        {app.id === "shopify" ? (
+                                        {app.authMode === "oauth2" ? (
                                           <Button
                                             type="button"
                                             variant="primary"
                                             size="sm"
                                             disabled={!hasRequiredConfig}
                                             onClick={() => {
-                                              const domain = (integrationConfigDraft.shopDomain ?? "").trim();
-                                              void handleStartOAuth("shopify", domain);
+                                              if (app.id === "shopify") {
+                                                const domain = (integrationConfigDraft.shopDomain ?? "").trim();
+                                                void handleStartOAuth("shopify", domain);
+                                              } else {
+                                                const env = (integrationConfigDraft.environment ?? "").trim().toLowerCase();
+                                                void handleStartOAuth(
+                                                  app.id,
+                                                  undefined,
+                                                  undefined,
+                                                  env || undefined
+                                                );
+                                              }
                                             }}
                                           >
-                                            Continue to Shopify OAuth
+                                            {`Continue to ${app.name} OAuth`}
                                           </Button>
                                         ) : (
                                           <Button
@@ -4632,7 +4656,11 @@ export function SettingsHealthView({
                                 {isEditingKey && (
                                   <div className="pt-2 border-t border-white/[0.06] space-y-2">
                                     <input
+                                      name={`ai-${app.id}-key`}
                                       type="password"
+                                      autoComplete="new-password"
+                                      data-1p-ignore="true"
+                                      data-lpignore="true"
                                       value={aiKeyDraft}
                                       onChange={(e) => setAiKeyDraft(e.target.value)}
                                       placeholder={app.keyPlaceholder || "Paste API key..."}

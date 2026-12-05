@@ -634,7 +634,7 @@ export const INTEGRATION_CATALOG: IntegrationCatalogItem[] = [
       "Connect Stripe via Connect OAuth 2.0 or a Restricted API Key (rk_live_ / rk_test_).",
     logoSrc: "/Logos/stripe.svg",
     authMode: "oauth2_or_key",
-    scopes: ["read_only"],
+    scopes: ["read_write"],
     keyLabel: "Restricted API Key",
     keyPlaceholder: "rk_live_... or rk_test_...",
   },
@@ -652,14 +652,6 @@ export const INTEGRATION_CATALOG: IntegrationCatalogItem[] = [
       "email",
       "https://uri.paypal.com/services/reporting/search/read",
       "https://uri.paypal.com/services/invoicing",
-    ],
-    configFields: [
-      {
-        key: "environment",
-        label: "Environment (live or sandbox)",
-        placeholder: "live",
-        defaultValue: "live",
-      },
     ],
   },
   {

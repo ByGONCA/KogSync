@@ -65,8 +65,15 @@ export async function proxy(request: NextRequest) {
     return applySecurityHeaders(new NextResponse("Forbidden", { status: 403 }), csp);
   }
 
-  const { supabaseResponse, user } = await updateSession(request);
   const path = request.nextUrl.pathname;
+
+  // API routes enforce fail-closed supabase.auth.getUser() in their own handlers.
+  // Skipping updateSession() on /api/* avoids 2-3x redundant Auth round-trips per API request.
+  if (path.startsWith("/api/")) {
+    return applySecurityHeaders(NextResponse.next({ request }), csp);
+  }
+
+  const { supabaseResponse, user } = await updateSession(request);
 
   // Root path fast-redirect: eliminate double SSR waterfall to page.tsx
   if (path === "/") {

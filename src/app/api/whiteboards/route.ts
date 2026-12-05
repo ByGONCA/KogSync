@@ -11,8 +11,11 @@ import {
   normalizeBoardData,
 } from "@/lib/whiteboards/validation";
 
-const WHITEBOARD_SELECT =
+const WHITEBOARD_LIST_SELECT =
   "id, title, category, starred, visibility, board_data, element_count, created_by, created_at, updated_at";
+const WHITEBOARD_SUMMARY_SELECT =
+  "id, title, category, starred, visibility, element_count, created_by, created_at, updated_at";
+const WHITEBOARD_SELECT = WHITEBOARD_LIST_SELECT;
 
 export async function GET(req: Request) {
   try {
@@ -39,26 +42,49 @@ export async function GET(req: Request) {
 
     const url = new URL(req.url);
     const starredOnly = url.searchParams.get("starred") === "true";
+    const summaryOnly = url.searchParams.get("summary") === "true";
+    const beforeCursor = url.searchParams.get("before")?.trim() || "";
+    const parsedLimit = Number.parseInt(url.searchParams.get("limit") ?? "24", 10);
+    const limit = Number.isFinite(parsedLimit) ? Math.min(Math.max(parsedLimit, 1), 60) : 24;
     const queryText = (url.searchParams.get("q") ?? "").trim().slice(0, 120);
 
     const supabase = await createClient();
+    const visibilityFilter =
+      membership.role !== "owner" ? `visibility.eq.workspace,created_by.eq.${userId}` : null;
+    const searchFilter = queryText
+      ? `title.ilike.%${queryText.replace(/[%_\\]/g, "\\$&")}%,category.ilike.%${queryText.replace(/[%_\\]/g, "\\$&")}%`
+      : null;
+
+    if (summaryOnly) {
+      let q = supabase
+        .from("workspace_whiteboards")
+        .select(WHITEBOARD_SUMMARY_SELECT)
+        .eq("workspace_id", workspace.id)
+        .order("updated_at", { ascending: false })
+        .limit(limit);
+      if (beforeCursor) q = q.lt("updated_at", beforeCursor);
+      if (visibilityFilter) q = q.or(visibilityFilter);
+      if (starredOnly) q = q.eq("starred", true);
+      if (searchFilter) q = q.or(searchFilter);
+
+      const { data, error } = await q;
+      if (error) {
+        logger.error("Failed to list whiteboards", { error: error.message });
+        return NextResponse.json({ error: "Failed to load whiteboards" }, { status: 500 });
+      }
+      return NextResponse.json({ whiteboards: data ?? [] });
+    }
+
     let dbQuery = supabase
       .from("workspace_whiteboards")
-      .select(WHITEBOARD_SELECT)
+      .select(WHITEBOARD_LIST_SELECT)
       .eq("workspace_id", workspace.id)
       .order("updated_at", { ascending: false })
-      .limit(60);
-
-    if (membership.role !== "owner") {
-      dbQuery = dbQuery.or(`visibility.eq.workspace,created_by.eq.${userId}`);
-    }
-    if (starredOnly) {
-      dbQuery = dbQuery.eq("starred", true);
-    }
-    if (queryText) {
-      const safePattern = `%${queryText.replace(/[%_\\]/g, "\\$&")}%`;
-      dbQuery = dbQuery.or(`title.ilike.${safePattern},category.ilike.${safePattern}`);
-    }
+      .limit(limit);
+    if (beforeCursor) dbQuery = dbQuery.lt("updated_at", beforeCursor);
+    if (visibilityFilter) dbQuery = dbQuery.or(visibilityFilter);
+    if (starredOnly) dbQuery = dbQuery.eq("starred", true);
+    if (searchFilter) dbQuery = dbQuery.or(searchFilter);
 
     const { data, error } = await dbQuery;
     if (error) {

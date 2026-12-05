@@ -161,7 +161,7 @@ function DeckCard({
             : "border-border-subtle"
       : "border-border-subtle";
   const cardSurfaceClass =
-    `rounded-2xl border ${toneBorderClass} bg-[#f8f9fb] dark:bg-[#14161b] shadow-[0_12px_28px_-12px_rgba(0,0,0,0.55),inset_0_1px_0_rgba(255,255,255,0.06)]`;
+    `rounded-2xl border ${toneBorderClass} bg-white dark:bg-[#0d0d10] shadow-[0_12px_28px_-12px_rgba(0,0,0,0.55),inset_0_1px_0_rgba(255,255,255,0.06)]`;
 
   if (entry.kind === "toast") {
     const { toast } = entry;
@@ -188,7 +188,7 @@ function DeckCard({
           </div>
           <div className="min-w-0 flex-1">
             <div className="flex items-start justify-between gap-1.5">
-              <p className="truncate text-xs font-semibold text-fg-default">
+              <p className="break-words text-xs font-semibold leading-snug text-fg-default">
                 {toast.title}
               </p>
               <button
@@ -201,7 +201,7 @@ function DeckCard({
               </button>
             </div>
             {isFront && toast.message && (
-              <p className="mt-0.5 text-[11px] leading-snug text-fg-muted line-clamp-2">
+              <p className="mt-0.5 break-words text-[11px] leading-snug text-fg-muted">
                 {toast.message}
               </p>
             )}
