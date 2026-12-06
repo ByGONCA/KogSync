@@ -3,9 +3,9 @@ import { LogoMark } from "./LogoMark";
 const SYNC_LOGOS = [
   { name: "GitHub", logo: "/Logos/github-icon.svg", invert: true },
   { name: "Linear", logo: "/Logos/linear-icon.svg", invert: true },
-  { name: "Slack", logo: "/Logos/slack-icon.svg" },
+  { name: "PostHog", logo: "/Logos/posthog-icon.svg" },
   { name: "Stripe", logo: "/Logos/stripe.svg" },
-  { name: "QuickBooks", logo: "/Logos/quickbooks.svg" },
+  { name: "Slack", logo: "/Logos/slack-icon.svg" },
 ];
 
 const AI_TARGETS = [
@@ -81,8 +81,8 @@ export function PillarsBentoSection() {
                 Knowledge is more useful when connected.
               </h3>
               <p className="mt-3 text-sm leading-relaxed text-[#A1A1AA]">
-                Link engineering decisions, customer threads, and billing
-                context into meaningful relationships across your company.
+                Link code releases, product analytics, customer threads, and
+                billing signals so you see how shipping changes real outcomes.
               </p>
             </div>
 

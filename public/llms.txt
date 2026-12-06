@@ -21,9 +21,9 @@ KogSync is not a standalone AI model or generic chatbot. It is a knowledge and c
 - **In Active Development:** GitHub, Linear, Slack, Discord, Figma, KogSync Native Notes
 - **Planned:** Cursor, Supabase, Vercel
 
-### Ads, Analytics & Automation
+### Analytics, Ads & Automation
 - **In Active Development:** Google Analytics, Google Ads, Meta Ads, Webhooks, Zapier
-- **Planned:** TikTok Ads, PostHog, n8n
+- **Planned:** Google Search Console, PostHog, Sentry, Metabase, TikTok Ads, n8n
 
 ### Finance, Billing & Revenue Sources
 - **In Active Development:** Stripe, Lemon Squeezy, Paddle, RevenueCat, QuickBooks, Xero, Shopify
